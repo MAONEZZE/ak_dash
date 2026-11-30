@@ -107,6 +107,16 @@ def test_dias_mes_padrao_20_e_lido_da_env(monkeypatch):
     assert config.Settings().dias_mes == 21
 
 
+def test_meta_num_captados_mes_padrao_250_e_lida_da_env(monkeypatch):
+    monkeypatch.delenv("META_NUM_CAPTADOS_MES", raising=False)
+
+    assert config.Settings().meta_num_captados_mes == 250
+
+    monkeypatch.setenv("META_NUM_CAPTADOS_MES", "300")
+
+    assert config.Settings().meta_num_captados_mes == 300
+
+
 def test_settings_le_envs_do_pipedrive(monkeypatch):
     monkeypatch.setenv("PIPE_TOKEN", "tok")
     monkeypatch.setenv("PIPE_BASE_URL_V2", "https://x.pipedrive.com/api/v2/")

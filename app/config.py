@@ -74,6 +74,10 @@ class Settings:
     )
     # Dias úteis fixos de um mês inteiro (ano inteiro = × 12) — app/periodo.py.
     dias_mes: int = field(default_factory=lambda: int(os.getenv("DIAS_MES", "20")))
+    # Meta mensal fixa de números captados (por seller e por canal), só no mês inteiro — app/metas.py e /funil/{canal}.
+    meta_num_captados_mes: int = field(
+        default_factory=lambda: int(os.getenv("META_NUM_CAPTADOS_MES", "250"))
+    )
     google_service_account_json: str | None = field(
         default_factory=lambda: os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON") or None
     )
