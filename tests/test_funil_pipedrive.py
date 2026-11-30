@@ -30,6 +30,7 @@ def _ids(monkeypatch):
             pipe_id_etiqueta_negocio_indicacao=102,
             pipe_id_oportunidades_pipeline_principal=1,
             pipe_id_etiqueta_negocio_instagram=127,
+            pipe_id_inscrito_pipeline_principal=31,
         ),
     )
 
@@ -269,4 +270,27 @@ def test_buscar_pipedrive_le_a_oportunidade_feita_e_pede_etiquetas_dos_negocios_
     assert resultado.fatos == [
         Fato("abordagens", "instagram", 5, 901, "2026-11-11"),
         Fato("numeros_captados", "instagram", 5, 801, "2026-11-10"),
+    ]
+
+
+def test_entradas_por_origem_contam_pela_etiqueta_do_negocio():
+    entradas = [
+        {"id_deal": 1, "id_estagio": 11, "entrou_em": "2026-11-03T13:00:00+00:00", "id_dono": 5, "id_pessoa": 900},
+        {"id_deal": 1, "id_estagio": 12, "entrou_em": "2026-11-04T13:00:00+00:00", "id_dono": 5, "id_pessoa": 900},
+        {"id_deal": 2, "id_estagio": 21, "entrou_em": "2026-11-05T13:00:00+00:00", "id_dono": 5, "id_pessoa": 900},
+        {"id_deal": 2, "id_estagio": 31, "entrou_em": "2026-11-06T13:00:00+00:00", "id_dono": 5, "id_pessoa": 900},
+        # sem etiqueta de origem
+        {"id_deal": 3, "id_estagio": 11, "entrou_em": "2026-11-05T13:00:00+00:00", "id_dono": 5, "id_pessoa": 900},
+        # fora do período
+        {"id_deal": 4, "id_estagio": 31, "entrou_em": "2026-10-31T13:00:00+00:00", "id_dono": 5, "id_pessoa": 900},
+    ]
+    etiquetas = {1: (101,), 2: (127, 102), 3: (), 4: (102,)}
+
+    assert pipedrive.contar_entradas_por_origem(entradas, etiquetas, date(2026, 11, 1), date(2026, 11, 30)) == [
+        pipedrive.FatoOrigem("abordados", "linkedin", "2026-11-03"),
+        pipedrive.FatoOrigem("respondidos", "linkedin", "2026-11-04"),
+        pipedrive.FatoOrigem("abordados", "instagram", "2026-11-05"),
+        pipedrive.FatoOrigem("abordados", "indicacao", "2026-11-05"),
+        pipedrive.FatoOrigem("inscritos", "instagram", "2026-11-06"),
+        pipedrive.FatoOrigem("inscritos", "indicacao", "2026-11-06"),
     ]

@@ -39,6 +39,15 @@ class DadosPipedrive:
 
 VAZIO = DadosPipedrive([], {})
 
+ORIGENS = ("linkedin", "instagram", "indicacao")
+
+
+@dataclass(frozen=True)
+class FatoOrigem:
+    etapa: str  # abordados | respondidos | inscritos
+    origem: str  # linkedin | instagram | indicacao
+    data: str  # AAAA-MM-DD no fuso de SP
+
 
 def _data_sp(texto: str | None) -> str | None:
     if not texto:
@@ -97,6 +106,47 @@ def contar_entradas(entradas: list[dict], inicio: date, fim: date) -> list[Fato]
             fatos.append(Fato("abordagens", canal, e.get("id_dono"), e.get("id_pessoa"), d))
         if metrica == "respondidos":
             fatos.append(Fato("respondidos", canal, e.get("id_dono"), e.get("id_pessoa"), d))
+    return fatos
+
+
+def origens_das_etiquetas(etiquetas: tuple[int, ...]) -> list[str]:
+    """Origens do negócio pelas etiquetas PROSP_LINKEDIN, PROSP_INSTA e INDICAÇÃO, na ordem de ORIGENS."""
+    ids = {
+        "linkedin": settings.pipe_id_etiqueta_negocio_linkedin,
+        "instagram": settings.pipe_id_etiqueta_negocio_instagram,
+        "indicacao": settings.pipe_id_etiqueta_negocio_indicacao,
+    }
+    return [o for o in ORIGENS if ids[o] is not None and ids[o] in etiquetas]
+
+
+def contar_entradas_por_origem(entradas: list[dict], etiquetas_dos_negocios: dict[int, tuple[int, ...]], inicio: date, fim: date) -> list[FatoOrigem]:
+    """Abordados (cada negócio uma vez por origem), respondidos e inscritos por origem do negócio, na data em que entrou no estágio (SP). `entradas` vem do histórico gravado pelo WorkerPipedrive."""
+    abordagem = {
+        e
+        for e in (
+            settings.pipe_id_abordados_pipeline_principal,
+            settings.pipe_id_respondidos_pipeline_principal,
+            settings.pipe_id_abordados_pipeline_instagram,
+            settings.pipe_id_respondidos_pipeline_instagram,
+        )
+        if e is not None
+    }
+    respondido = {e for e in (settings.pipe_id_respondidos_pipeline_principal, settings.pipe_id_respondidos_pipeline_instagram) if e is not None}
+    inscrito = settings.pipe_id_inscrito_pipeline_principal
+    fatos: list[FatoOrigem] = []
+    abordados_vistos: set[tuple[int, str]] = set()
+    for e in sorted(entradas, key=lambda e: (e["entrou_em"], e["id_deal"])):
+        d = _data_sp(e["entrou_em"])
+        if not _no_periodo(d, inicio, fim):
+            continue
+        for origem in origens_das_etiquetas(etiquetas_dos_negocios.get(e["id_deal"], ())):
+            if e["id_estagio"] in abordagem and (e["id_deal"], origem) not in abordados_vistos:
+                abordados_vistos.add((e["id_deal"], origem))
+                fatos.append(FatoOrigem("abordados", origem, d))
+            if e["id_estagio"] in respondido:
+                fatos.append(FatoOrigem("respondidos", origem, d))
+            if e["id_estagio"] == inscrito:
+                fatos.append(FatoOrigem("inscritos", origem, d))
     return fatos
 
 
