@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Callable, TypeVar
 
@@ -17,6 +18,8 @@ T = TypeVar("T")
 
 TAMANHO_PAGINA = 500
 LOTE_PESSOAS = 100
+# Lotes de etiquetas em voo ao mesmo tempo: corta a espera sem estourar o limite de taxa (429 ainda espera e repete).
+LOTES_SIMULTANEOS = 8
 # Espera antes de repetir uma chamada recusada por limite de taxa (429); a janela do Pipedrive é de 2s.
 ESPERA_429_SEGUNDOS = 2.0
 TENTATIVAS_429 = 4
@@ -145,14 +148,20 @@ def etiquetas_de_negocio() -> dict[int, str]:
 
 
 def _etiquetas_por_id(caminho: str, ids: list[int]) -> dict[int, tuple[int, ...]]:
+    """Lotes de LOTE_PESSOAS ids pedidos ao mesmo tempo (até LOTES_SIMULTANEOS); em sequência, ~270 ms por lote
+    somavam ~3,5 s no carregamento frio dos funis. Lote ≤ TAMANHO_PAGINA cabe numa página só; 429 espera e repete."""
     unicos = sorted(set(ids))
-    resultado = {}
-    for i in range(0, len(unicos), LOTE_PESSOAS):
-        lote = unicos[i:i + LOTE_PESSOAS]
-        for pagina in _paginas(caminho, {"ids": ",".join(str(x) for x in lote)}):
-            for p in pagina:
-                resultado[p["id"]] = tuple(p.get("label_ids") or [])
-    return resultado
+    lotes = [unicos[i:i + LOTE_PESSOAS] for i in range(0, len(unicos), LOTE_PESSOAS)]
+
+    def pedir(lote: list[int]) -> list[dict]:
+        params = {"ids": ",".join(str(x) for x in lote), "limit": str(TAMANHO_PAGINA)}
+        return _get_esperando_limite(caminho, params, "v2").get("data") or []
+
+    if not lotes:
+        return {}
+    with ThreadPoolExecutor(max_workers=min(LOTES_SIMULTANEOS, len(lotes))) as executor:
+        paginas = list(executor.map(pedir, lotes))
+    return {p["id"]: tuple(p.get("label_ids") or []) for pagina in paginas for p in pagina}
 
 
 def etiquetas_das_pessoas(ids: list[int]) -> dict[int, tuple[int, ...]]:

@@ -165,16 +165,6 @@ def mes_do_ranking(periodo: Periodo) -> tuple[date, date]:
     return inicio, proximo - timedelta(days=1)
 
 
-def janela_da_meta(mes: tuple[date, date], data_evento: date | None, inicio_evento: date | None) -> tuple[date, date] | None:
-    """Janela da meta do ranking: de `inicio_evento` (1ª inscrição ou criação do evento no SED) até a véspera do evento,
-    atravessando o mês. Sem evento: o mês. Sem `inicio_evento`: começa no 1º dia do mês. Véspera antes do início: `None`."""
-    if data_evento is None:
-        return mes
-    inicio = inicio_evento or mes[0]
-    fim = data_evento - timedelta(days=1)
-    return None if fim < inicio else (inicio, fim)
-
-
 def inscricoes_do_mes(linhas: list[dict], ids: list[int], hoje: date) -> dict[int, dict[str, int]]:
     """Inscrições por SDR (planilha → metricas_funil_sdr): `mes` = soma das `linhas` (já filtradas no mês); `hoje` = as da linha de `hoje`. SDR fora de `ids` é ignorado."""
     contagem = {i: {"mes": 0, "hoje": 0} for i in ids}

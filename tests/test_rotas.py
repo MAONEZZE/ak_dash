@@ -594,6 +594,31 @@ def test_funil_sdr_mostra_os_almocos_pagos_do_evento(monkeypatch):
     assert datas_almocos == [date(2026, 10, 10)]
 
 
+def test_funil_sdr_busca_os_almocos_junto_com_os_dados_do_pipedrive(monkeypatch):
+    # Os dois só passam da barreira se estiverem rodando juntos; almoços depois do Pipedrive estoura a barreira.
+    client = _client(monkeypatch)
+    barreira = threading.Barrier(2, timeout=2)
+
+    def query_com_evento(tabela, filtros=None, *a, **kw):
+        if tabela == "events":
+            return [{"id": "e-antigo", "title": "Confraria Akeel RJ", "event_date": "2026-10-10T22:00:00", "capacity": 50}]
+        return _fake_query(tabela, filtros, *a, **kw)
+
+    def pipedrive_falso(inicio, fim):
+        barreira.wait()
+        return funil_pipedrive_mod.VAZIO
+
+    def almocos_falso(data_evento):
+        barreira.wait()
+        return 7
+
+    monkeypatch.setattr(fontes_banco_mod, "query", query_com_evento)
+    monkeypatch.setattr(funil_pipedrive_mod, "buscar_pipedrive", pipedrive_falso)
+    monkeypatch.setattr(funil_evento_mod, "buscar_almocos_pagos", almocos_falso)
+    corpo = client.get("/funil-sdr", params={"granularidade": "mes", "periodo": "2026-11", "evento": "e-antigo"}).json()
+    assert corpo["evento"]["almocos_pagos"] == 7
+
+
 def test_funil_sdr_evento_com_caractere_invalido_400(monkeypatch):
     resposta = _client(monkeypatch).get(
         "/funil-sdr", params={"granularidade": "mes", "periodo": "2026-11", "evento": 'x",title.neq.y'}
@@ -634,10 +659,10 @@ def test_sdr_200_com_ranking_previsao_e_serie_do_evento(monkeypatch):
     assert sdr["pontuacao"] == 62
     assert sdr["posicao"] == 1
     assert len(sdr["serie_evento"]) == 10  # 20/11 a 01/12 sem os domingos 22 e 29
-    # 3 da planilha (metricas_funil_sdr); meta = 4 × 8 dias seg–sex de 20/11 (1ª inscrição) a 01/12 (véspera do evento).
-    assert sdr["ranking_mes"] == {"inscricoes": 3, "inscricoes_hoje": 0, "meta": 32}
+    # 3 da planilha (metricas_funil_sdr); meta = 4 × 21 dias seg–sex de novembro (1º ao último dia do mês).
+    assert sdr["ranking_mes"] == {"inscricoes": 3, "inscricoes_hoje": 0, "meta": 84}
     assert corpo["mes_ranking"] == {"inicio": "2026-11-01", "fim": "2026-11-30"}
-    assert corpo["janela_meta"] == {"inicio": "2026-11-20", "fim": "2026-12-01"}
+    assert corpo["janela_meta"] == {"inicio": "2026-11-01", "fim": "2026-11-30"}
     assert corpo["inscritos_sed_mes"] == 0  # o fake do SED não devolve inscrição no período
 
 
@@ -674,7 +699,7 @@ def test_sdr_nao_consulta_o_pipedrive_e_ranking_nao_tem_negocios(monkeypatch):
     assert "fonte_indisponivel:pipedrive" not in corpo["avisos"]
 
 
-def test_sdr_inscricoes_e_badge_do_ranking_somam_a_janela_da_meta(monkeypatch):
+def test_sdr_inscricoes_badge_e_meta_do_ranking_usam_o_mes_inteiro(monkeypatch):
     from app.dominios.funil import rotas as rotas_funil_mod
 
     client = _client(monkeypatch)
@@ -698,10 +723,12 @@ def test_sdr_inscricoes_e_badge_do_ranking_somam_a_janela_da_meta(monkeypatch):
 
     def metricas_falsas(inicio, fim):
         intervalos.append((inicio, fim))
-        return [
+        linhas = [
+            {**zeros, "id_user": 9, "data": "2026-11-03", "inscricoes_realizadas": 4},
             {**zeros, "id_user": 9, "data": "2026-11-28", "inscricoes_realizadas": 5},
             {**zeros, "id_user": 9, "data": "2026-12-01", "inscricoes_realizadas": 2},
         ]
+        return [l for l in linhas if inicio.isoformat() <= l["data"] <= fim.isoformat()]
 
     monkeypatch.setattr(rotas_funil_mod.sdr, "buscar_metricas_funil_sdr", metricas_falsas)
     chamadas_sed = []
@@ -714,13 +741,16 @@ def test_sdr_inscricoes_e_badge_do_ranking_somam_a_janela_da_meta(monkeypatch):
     resposta = client.get("/sdr", params={"granularidade": "mes", "periodo": "2026-11"})
     assert resposta.status_code == 200
     corpo = resposta.json()
-    assert corpo["sdrs"][0]["ranking_mes"]["inscricoes"] == 7
+    # Mesmo com o evento em 02/12 e 1ª inscrição em 20/11, a janela é 01/11 a 30/11.
+    assert corpo["janela_meta"] == {"inicio": "2026-11-01", "fim": "2026-11-30"}
+    assert corpo["sdrs"][0]["ranking_mes"]["inscricoes"] == 9
+    assert corpo["sdrs"][0]["ranking_mes"]["meta"] == 4 * 21  # 21 dias seg–sex em novembro/2026
     assert corpo["inscritos_sed_mes"] == 12
-    assert chamadas_sed == [("e1", date(2026, 11, 20), date(2026, 12, 1))]
-    assert (date(2026, 11, 20), date(2026, 12, 1)) in intervalos
+    assert chamadas_sed == [("e1", date(2026, 11, 1), date(2026, 11, 30))]
+    assert (date(2026, 11, 1), date(2026, 11, 30)) in intervalos
 
 
-def test_sdr_evento_sem_inscricao_meta_comeca_na_criacao_do_evento(monkeypatch):
+def test_sdr_meta_e_o_mes_inteiro_mesmo_com_evento_criado_no_meio_do_mes(monkeypatch):
     from app.dominios.funil import rotas as rotas_funil_mod
 
     client = _client(monkeypatch)
@@ -748,7 +778,7 @@ def test_sdr_evento_sem_inscricao_meta_comeca_na_criacao_do_evento(monkeypatch):
     resposta = client.get("/sdr", params={"granularidade": "mes", "periodo": "2026-11"})
     assert resposta.status_code == 200
     corpo = resposta.json()
-    assert corpo["janela_meta"] == {"inicio": "2026-11-10", "fim": "2026-12-01"}
+    assert corpo["janela_meta"] == {"inicio": "2026-11-01", "fim": "2026-11-30"}
 
 
 def test_sdr_evento_com_caractere_invalido_400(monkeypatch):
