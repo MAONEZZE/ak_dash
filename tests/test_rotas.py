@@ -659,8 +659,8 @@ def test_sdr_200_com_ranking_previsao_e_serie_do_evento(monkeypatch):
     assert sdr["pontuacao"] == 62
     assert sdr["posicao"] == 1
     assert len(sdr["serie_evento"]) == 10  # 20/11 a 01/12 sem os domingos 22 e 29
-    # 3 da planilha (metricas_funil_sdr); meta = 4 × 21 dias seg–sex de novembro (1º ao último dia do mês).
-    assert sdr["ranking_mes"] == {"inscricoes": 3, "inscricoes_hoje": 0, "meta": 84}
+    # 3 da planilha (metricas_funil_sdr); meta = 4 × 20 (DIAS_MES: mês inteiro, 1º ao último dia).
+    assert sdr["ranking_mes"] == {"inscricoes": 3, "inscricoes_hoje": 0, "meta": 80}
     assert corpo["mes_ranking"] == {"inicio": "2026-11-01", "fim": "2026-11-30"}
     assert corpo["janela_meta"] == {"inicio": "2026-11-01", "fim": "2026-11-30"}
     assert corpo["inscritos_sed_mes"] == 0  # o fake do SED não devolve inscrição no período
@@ -744,7 +744,7 @@ def test_sdr_inscricoes_badge_e_meta_do_ranking_usam_o_mes_inteiro(monkeypatch):
     # Mesmo com o evento em 02/12 e 1ª inscrição em 20/11, a janela é 01/11 a 30/11.
     assert corpo["janela_meta"] == {"inicio": "2026-11-01", "fim": "2026-11-30"}
     assert corpo["sdrs"][0]["ranking_mes"]["inscricoes"] == 9
-    assert corpo["sdrs"][0]["ranking_mes"]["meta"] == 4 * 21  # 21 dias seg–sex em novembro/2026
+    assert corpo["sdrs"][0]["ranking_mes"]["meta"] == 4 * 20  # meta = 4 × 20 (DIAS_MES: mês inteiro, 1º ao último dia)
     assert corpo["inscritos_sed_mes"] == 12
     assert chamadas_sed == [("e1", date(2026, 11, 1), date(2026, 11, 30), ("approved", "pending", "rejected"))]
     assert (date(2026, 11, 1), date(2026, 11, 30)) in intervalos
