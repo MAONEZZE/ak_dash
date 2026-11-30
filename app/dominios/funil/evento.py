@@ -1,15 +1,15 @@
 """Funil de Evento: etapas do Pipedrive de uma Imersão. Regras: docs/plans/funil-evento.md."""
 from __future__ import annotations
 
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, timezone
 
+from app.cache import obter_ou_calcular
 from app.config import settings
 from app.fontes import pipedrive as api
 from app.periodo import TZ_SP
 from app.planilhas import normalizar
 
 ZERADO = {"inscritos": 0, "onboarding_agendado": 0, "onboarding_realizado": 0, "vendas": 0}
-DIAS_VENDAS_ANTES_DO_EVENTO = 180
 OPCOES_ALMOCO_PAGO = frozenset({198, 199})  # 198 = Almoço Pago (2 dias), 199 = Almoço Pago (1 dia)
 
 
@@ -29,22 +29,15 @@ def ids_etiquetas_do_evento(etiquetas: dict[int, str], data_evento: date) -> set
 
 
 def contar_pipedrive_evento(
-    ids_etiqueta: set[int],
-    inscritos: list[dict],
-    agendados: list[dict],
-    realizados: list[dict],
-    ganhos: list[dict],
+    ids_etiqueta: set[int], negocios: list[dict], estagios: dict[str, int | None]
 ) -> dict[str, int]:
-    """Negócios com etiqueta do evento em cada lista, sem filtro de data (retrato de agora)."""
-    def conta(negocios: list[dict]) -> int:
-        return sum(1 for n in negocios if ids_etiqueta & set(n.get("label_ids") or []))
-
-    return {
-        "inscritos": conta(inscritos),
-        "onboarding_agendado": conta(agendados),
-        "onboarding_realizado": conta(realizados),
-        "vendas": conta(ganhos),
+    """Negócios do pipeline com etiqueta do evento: etapas pelo estágio atual, vendas pelos ganhos (retrato de agora)."""
+    do_evento = [n for n in negocios if ids_etiqueta & set(n.get("label_ids") or [])]
+    contagem = {
+        etapa: sum(1 for n in do_evento if id_estagio is not None and n.get("stage_id") == id_estagio)
+        for etapa, id_estagio in estagios.items()
     }
+    return {**contagem, "vendas": sum(1 for n in do_evento if n.get("status") == "won")}
 
 
 def contar_almocos_pagos(ids_etiqueta: set[int], negocios: list[dict], chave_campo: str) -> int:
@@ -57,20 +50,28 @@ def contar_almocos_pagos(ids_etiqueta: set[int], negocios: list[dict], chave_cam
     )
 
 
+def _negocios_do_pipeline_principal() -> list[dict]:
+    """Pipeline principal inteiro, em cache: Funil Evento e Almoços Pagos (de qualquer evento) usam a mesma busca."""
+    if settings.pipe_id_pipeline_principal is None:
+        raise api.PipedriveIndisponivel("PIPE_ID_PIPELINE_PRINCIPAL não configurado")
+    id_pipeline = settings.pipe_id_pipeline_principal
+    return obter_ou_calcular(
+        f"pipedrive:pipeline:{id_pipeline}",
+        settings.cache_ttl_metricas_segundos,
+        lambda: api.negocios_atuais_no_pipeline(id_pipeline),
+    )
+
+
 def _buscar(data_evento: date) -> dict[str, int]:
     ids = ids_etiquetas_do_evento(api.etiquetas_de_negocio(), data_evento)
     if not ids:
         return dict(ZERADO)
-    inscrito = settings.pipe_id_inscrito_pipeline_principal
-    agendado = settings.pipe_id_onboarding_agendado_pipeline_principal
-    realizado = settings.pipe_id_onboarding_realizado_pipeline_principal
-    inscritos = api.negocios_atuais_no_estagio(inscrito) if inscrito is not None else []
-    agendados = api.negocios_atuais_no_estagio(agendado) if agendado is not None else []
-    realizados = api.negocios_atuais_no_estagio(realizado) if realizado is not None else []
-    ganhos = api.negocios_ganhos_desde(
-        datetime.combine(data_evento - timedelta(days=DIAS_VENDAS_ANTES_DO_EVENTO), time.min, tzinfo=TZ_SP)
-    )
-    return contar_pipedrive_evento(ids, inscritos, agendados, realizados, ganhos)
+    estagios = {
+        "inscritos": settings.pipe_id_inscrito_pipeline_principal,
+        "onboarding_agendado": settings.pipe_id_onboarding_agendado_pipeline_principal,
+        "onboarding_realizado": settings.pipe_id_onboarding_realizado_pipeline_principal,
+    }
+    return contar_pipedrive_evento(ids, _negocios_do_pipeline_principal(), estagios)
 
 
 def _buscar_almocos(data_evento: date) -> int:
@@ -79,11 +80,7 @@ def _buscar_almocos(data_evento: date) -> int:
     ids = ids_etiquetas_do_evento(api.etiquetas_de_negocio(), data_evento)
     if not ids:
         return 0
-    return contar_almocos_pagos(
-        ids,
-        api.negocios_atuais_no_pipeline(settings.pipe_id_pipeline_principal),
-        settings.pipe_id_campo_almoco,
-    )
+    return contar_almocos_pagos(ids, _negocios_do_pipeline_principal(), settings.pipe_id_campo_almoco)
 
 
 def buscar_almocos_pagos(data_evento: date) -> int:
@@ -92,6 +89,7 @@ def buscar_almocos_pagos(data_evento: date) -> int:
 
 
 def buscar_pipedrive_evento(data_evento: date) -> dict[str, int]:
-    """Retrato de agora: Inscritos, Onboarding Agendado/Realizado e Vendas do evento, sem filtro de data.
+    """Retrato de agora do pipeline principal inteiro pela etiqueta `imersao_DD/MM`: Inscritos,
+    Onboarding Agendado/Realizado (estágio atual) e Vendas (ganhos), sem filtro de data.
     Pipedrive fora do ar ou sem configuração: ZERADO + falha 'pipedrive' registrada (aviso na tela)."""
     return api.ou_vazio(lambda: _buscar(data_evento), dict(ZERADO), "Pipedrive indisponível — etapas do Funil Evento zeradas")

@@ -30,29 +30,24 @@ def test_etiqueta_do_evento_casa_sem_maiuscula_acento_e_com_ano_opcional():
     assert evento.ids_etiquetas_do_evento(etiquetas, date(2026, 9, 23)) == {161}
 
 
-def test_conta_negocios_da_etiqueta_sem_olhar_data():
+def test_conta_negocios_da_etiqueta_por_estagio_e_vendas_pelos_ganhos_do_pipeline():
     ids = {130}
-    inscritos = [
-        {"label_ids": [130]},
-        {"label_ids": [999]},
+    estagios = {"inscritos": 7, "onboarding_agendado": 44, "onboarding_realizado": 46}
+    negocios = [
+        {"stage_id": 7, "status": "open", "label_ids": [130]},
+        {"stage_id": 7, "status": "open", "label_ids": [999]},
+        {"stage_id": 44, "status": "open", "label_ids": [130, 5]},
+        {"stage_id": 46, "status": "open", "label_ids": [130]},
+        {"stage_id": 46, "status": "open", "label_ids": None},
+        {"stage_id": 50, "status": "won", "label_ids": [130]},
+        {"stage_id": 50, "status": "won", "label_ids": [999]},
+        {"stage_id": 50, "status": "lost", "label_ids": [130]},
     ]
-    agendados = [
-        {"label_ids": [130], "stage_change_time": "2025-01-01T10:00:00Z"},
-        {"label_ids": [999]},
-    ]
-    realizados = [
-        {"label_ids": [130, 5]},
-        {"label_ids": None},
-    ]
-    ganhos = [
-        {"label_ids": [130], "won_time": "2024-06-01T10:00:00Z"},
-        {"label_ids": [130]},
-    ]
-    assert evento.contar_pipedrive_evento(ids, inscritos, agendados, realizados, ganhos) == {
+    assert evento.contar_pipedrive_evento(ids, negocios, estagios) == {
         "inscritos": 1,
         "onboarding_agendado": 1,
         "onboarding_realizado": 1,
-        "vendas": 2,
+        "vendas": 1,
     }
 
 
@@ -71,48 +66,73 @@ def test_almoco_pago_conta_198_ou_199_so_com_a_etiqueta_do_evento():
     assert evento.contar_almocos_pagos(ids, realizados, chave) == 3
 
 
-def test_buscar_pipedrive_evento_conta_inscritos_e_onboardings_com_a_etiqueta_e_ganhos_desde_180_dias_antes(monkeypatch):
+def test_buscar_pipedrive_evento_le_o_pipeline_principal_inteiro_pela_etiqueta(monkeypatch):
     monkeypatch.setattr(
         evento,
         "settings",
         dataclasses.replace(
             evento.settings,
+            pipe_id_pipeline_principal=3,
             pipe_id_inscrito_pipeline_principal=7,
             pipe_id_onboarding_agendado_pipeline_principal=44,
             pipe_id_onboarding_realizado_pipeline_principal=46,
+            cache_ttl_metricas_segundos=0,
         ),
     )
     monkeypatch.setattr(evento.api, "etiquetas_de_negocio", lambda: {130: "imersão_02/12", 131: "imersão_30/03"})
-    estagios_pedidos = []
-    ganhos_pedidos = []
+    pipelines_pedidos = []
 
-    def no_estagio_atual(id_estagio):
-        estagios_pedidos.append(id_estagio)
-        if id_estagio == 7:
-            return [{"label_ids": [130]}, {"label_ids": [130, 5]}, {"label_ids": [131]}]
-        if id_estagio == 44:
-            return [{"label_ids": [130]}]
-        return [{"label_ids": [131]}]
+    def no_pipeline(id_pipeline):
+        pipelines_pedidos.append(id_pipeline)
+        return [
+            {"stage_id": 7, "status": "open", "label_ids": [130]},
+            {"stage_id": 7, "status": "open", "label_ids": [130, 5]},
+            {"stage_id": 7, "status": "open", "label_ids": [131]},
+            {"stage_id": 44, "status": "open", "label_ids": [130]},
+            {"stage_id": 46, "status": "open", "label_ids": [131]},
+            {"stage_id": 50, "status": "won", "label_ids": [130]},
+        ]
 
-    def ganhos_desde(desde):
-        ganhos_pedidos.append(desde)
-        return [{"label_ids": [130]}]
+    monkeypatch.setattr(evento.api, "negocios_atuais_no_pipeline", no_pipeline)
 
-    monkeypatch.setattr(evento.api, "negocios_atuais_no_estagio", no_estagio_atual)
-    monkeypatch.setattr(evento.api, "negocios_ganhos_desde", ganhos_desde)
+    assert evento.buscar_pipedrive_evento(date(2026, 12, 2)) == {
+        "inscritos": 2, "onboarding_agendado": 1, "onboarding_realizado": 0, "vendas": 1,
+    }
+    assert evento.buscar_pipedrive_evento(date(2026, 3, 30)) == {
+        "inscritos": 1, "onboarding_agendado": 0, "onboarding_realizado": 1, "vendas": 0,
+    }
+    assert pipelines_pedidos == [3, 3]
 
-    resultado = evento.buscar_pipedrive_evento(date(2026, 12, 2))
 
-    assert resultado == {"inscritos": 2, "onboarding_agendado": 1, "onboarding_realizado": 0, "vendas": 1}
-    assert estagios_pedidos == [7, 44, 46]
-    assert ganhos_pedidos == [datetime(2026, 6, 5, tzinfo=TZ_SP)]
+def test_pipeline_principal_e_buscado_uma_vez_para_funil_e_almocos(monkeypatch):
+    from app import cache
+
+    cache.invalidar()
+    monkeypatch.setattr(
+        evento,
+        "settings",
+        dataclasses.replace(
+            evento.settings, pipe_id_pipeline_principal=3, pipe_id_campo_almoco="k", cache_ttl_metricas_segundos=60
+        ),
+    )
+    monkeypatch.setattr(evento.api, "etiquetas_de_negocio", lambda: {130: "imersão_02/12"})
+    chamadas = []
+    monkeypatch.setattr(evento.api, "negocios_atuais_no_pipeline", lambda i: chamadas.append(i) or [])
+
+    evento.buscar_pipedrive_evento(date(2026, 12, 2))
+    evento.buscar_almocos_pagos(date(2026, 12, 2))
+
+    assert chamadas == [3]
+    cache.invalidar()
 
 
 def test_buscar_almocos_pagos_le_o_pipeline_principal_inteiro(monkeypatch):
     monkeypatch.setattr(
         evento,
         "settings",
-        dataclasses.replace(evento.settings, pipe_id_pipeline_principal=3, pipe_id_campo_almoco="k"),
+        dataclasses.replace(
+            evento.settings, pipe_id_pipeline_principal=3, pipe_id_campo_almoco="k", cache_ttl_metricas_segundos=0
+        ),
     )
     monkeypatch.setattr(evento.api, "etiquetas_de_negocio", lambda: {130: "imersão_02/12", 131: "imersao_09/12"})
     pipelines_pedidos = []
