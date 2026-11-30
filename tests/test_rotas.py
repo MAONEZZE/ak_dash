@@ -504,7 +504,7 @@ def test_funil_sdr_traz_a_proxima_confraria_para_o_velocimetro(monkeypatch):
     corpo = client.get("/funil-sdr", params={"granularidade": "mes", "periodo": "2026-11"}).json()
     assert corpo["evento"] == {
         "id": "e1", "titulo": "Confraria Akeel SP", "data": "2026-11-20T22:00:00",
-        "inscritos": 3, "inscritos_periodo": 2, "aprovados": 1, "pendentes": 2, "rejeitados": 1, "almocos_pagos": 0,
+        "inscritos": 3, "inscritos_periodo": 2, "aprovados": 1, "pendentes": 2, "rejeitados": 1,
         "capacidade": 80, "meta_velocimetro": 80,  # mês: a capacidade
     }
     # Inscritos do velocímetro: só approved/pending, feitos no mês (meia-noite de SP em UTC).
@@ -582,9 +582,9 @@ def test_funil_sdr_com_evento_escolhido_traz_os_numeros_dele(monkeypatch):
     assert (corpo["evento"]["id"], corpo["evento"]["aprovados"], corpo["evento"]["rejeitados"]) == ("e-antigo", 2, 1)
 
 
-def test_funil_sdr_mostra_os_almocos_pagos_do_evento(monkeypatch):
+def test_funil_sdr_nao_busca_os_almocos_pagos(monkeypatch):
     client = _client(monkeypatch)
-    datas_almocos: list[date] = []
+    chamadas: list = []
 
     def query_com_evento(tabela, filtros=None, *a, **kw):
         if tabela == "events":
@@ -594,39 +594,14 @@ def test_funil_sdr_mostra_os_almocos_pagos_do_evento(monkeypatch):
         return _fake_query(tabela, filtros, *a, **kw)
 
     def almocos_falso(data_evento):
-        datas_almocos.append(data_evento)
+        chamadas.append(data_evento)
         return 7
 
     monkeypatch.setattr(fontes_banco_mod, "query", query_com_evento)
     monkeypatch.setattr(funil_evento_mod, "buscar_almocos_pagos", almocos_falso)
-    corpo = client.get("/funil-sdr", params={"granularidade": "mes", "periodo": "2026-11", "evento": "e-antigo"}).json()
-    assert corpo["evento"]["almocos_pagos"] == 7
-    assert datas_almocos == [date(2026, 10, 10)]
-
-
-def test_funil_sdr_busca_os_almocos_junto_com_os_dados_do_pipedrive(monkeypatch):
-    # Os dois só passam da barreira se estiverem rodando juntos; almoços depois do Pipedrive estoura a barreira.
-    client = _client(monkeypatch)
-    barreira = threading.Barrier(2, timeout=2)
-
-    def query_com_evento(tabela, filtros=None, *a, **kw):
-        if tabela == "events":
-            return [{"id": "e-antigo", "title": "Confraria Akeel RJ", "event_date": "2026-10-10T22:00:00", "capacity": 50}]
-        return _fake_query(tabela, filtros, *a, **kw)
-
-    def pipedrive_falso(inicio, fim):
-        barreira.wait()
-        return funil_pipedrive_mod.VAZIO
-
-    def almocos_falso(data_evento):
-        barreira.wait()
-        return 7
-
-    monkeypatch.setattr(fontes_banco_mod, "query", query_com_evento)
-    monkeypatch.setattr(funil_pipedrive_mod, "buscar_pipedrive", pipedrive_falso)
-    monkeypatch.setattr(funil_evento_mod, "buscar_almocos_pagos", almocos_falso)
-    corpo = client.get("/funil-sdr", params={"granularidade": "mes", "periodo": "2026-11", "evento": "e-antigo"}).json()
-    assert corpo["evento"]["almocos_pagos"] == 7
+    corpo = client.get("/funil-sdr", params={"granularidade": "mes", "periodo": "2026-11"}).json()
+    assert chamadas == []
+    assert "almocos_pagos" not in corpo["evento"]
 
 
 def test_funil_sdr_evento_com_caractere_invalido_400(monkeypatch):

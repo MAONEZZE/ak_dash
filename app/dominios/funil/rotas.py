@@ -90,20 +90,6 @@ def _buscar_evento_da_pagina(evento: str | None, ttl: int):
     return obter_ou_calcular(f"evento:{evento}", ttl, lambda: buscar_evento(evento))
 
 
-def _evento_e_almocos(evento: str | None, ttl: int):
-    """Evento da página e, logo em seguida, os almoços pagos dele. Fica numa tarefa só do `em_paralelo` da página:
-    a busca do pipeline inteiro (~2,5 s frio) corre junto com as outras consultas em vez de depois delas."""
-    dados_evento = _buscar_evento_da_pagina(evento, ttl)
-    if dados_evento is None or not dados_evento.data:
-        return dados_evento, 0
-    almocos = obter_ou_calcular(
-        f"pipedrive:almocos:{dados_evento.id}",
-        ttl,
-        lambda: funil_evento.buscar_almocos_pagos(funil_evento.data_do_evento_sp(dados_evento.data)),
-    )
-    return dados_evento, almocos
-
-
 @router.get("/funil/{canal}")
 def get_funil(
     canal: str,
@@ -178,14 +164,14 @@ def get_funil_sdr(
     ttl = settings.cache_ttl_metricas_segundos
 
     # Tudo que não depende de outra consulta vai ao mesmo tempo.
-    linhas, metas, pessoas, dados_pipedrive, (dados_evento, almocos_pagos) = em_paralelo(
+    linhas, metas, pessoas, dados_pipedrive, dados_evento = em_paralelo(
         lambda: obter_ou_calcular(
             f"funil-sdr:{p.inicio}:{p.fim}", ttl, lambda: sdr.buscar_metricas_funil_sdr(_inicio_serie(p), p.fim)
         ),
         lambda: obter_ou_calcular("metas-funil-sdr", ttl, sdr.buscar_metas_funil_sdr),
         lambda: obter_ou_calcular("pessoas:ativas", settings.cache_ttl_pessoas_segundos, listar_ativas),
         lambda: _pipedrive(p),
-        lambda: _evento_e_almocos(evento, ttl),
+        lambda: _buscar_evento_da_pagina(evento, ttl),
     )
     sdrs = sorted(
         (
@@ -259,8 +245,6 @@ def get_funil_sdr(
             "aprovados": dados_evento.aprovados,
             "pendentes": dados_evento.pendentes,
             "rejeitados": dados_evento.rejeitados,
-            # Card Almoços Pagos: pipeline principal inteiro do Pipedrive pela etiqueta da imersão (ver `funil_evento.buscar_almocos_pagos`).
-            "almocos_pagos": almocos_pagos,
             "capacidade": dados_evento.capacidade,
             # Meta do velocímetro no filtro atual (ver `sdr.meta_velocimetro_inscricoes`).
             "meta_velocimetro": meta_velocimetro,
