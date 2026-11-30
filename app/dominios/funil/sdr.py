@@ -158,13 +158,6 @@ def buscar_ligacoes_sdr(inicio: date, fim: date) -> dict[int, int]:
     return somas
 
 
-def mes_do_ranking(periodo: Periodo) -> tuple[date, date]:
-    """Mês do card de ranking: o que contém o fim do filtro (o run rate é sempre do mês)."""
-    inicio = periodo.fim.replace(day=1)
-    proximo = (inicio + timedelta(days=32)).replace(day=1)
-    return inicio, proximo - timedelta(days=1)
-
-
 def inscricoes_do_mes(linhas: list[dict], ids: list[int], hoje: date) -> dict[int, dict[str, int]]:
     """Inscrições por SDR (planilha → metricas_funil_sdr): `mes` = soma das `linhas` (já filtradas no mês); `hoje` = as da linha de `hoje`. SDR fora de `ids` é ignorado."""
     contagem = {i: {"mes": 0, "hoje": 0} for i in ids}
