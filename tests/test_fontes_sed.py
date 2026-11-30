@@ -134,6 +134,21 @@ def test_ler_evento_por_id_filtra_pelo_id(monkeypatch):
             id="ler_inscricoes_no_periodo",
         ),
         pytest.param(
+            lambda: sed.ler_inscricoes_no_periodo(
+                "e1",
+                datetime(2026, 11, 1, tzinfo=TZ_SP),
+                datetime(2026, 12, 1, tzinfo=TZ_SP),
+                status=("approved", "pending", "rejected"),
+            ),
+            "id",
+            {
+                "event_id": "eq.e1",
+                "status": "in.(approved,pending,rejected)",
+                "and": '(created_at.gte."2026-11-01T03:00:00Z",created_at.lt."2026-12-01T03:00:00Z")',
+            },
+            id="ler_inscricoes_no_periodo_com_rejeitados",
+        ),
+        pytest.param(
             lambda: sed.ler_primeira_inscricao("e1"),
             "created_at",
             {
