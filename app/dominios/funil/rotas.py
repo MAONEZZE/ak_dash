@@ -26,8 +26,8 @@ from app.metas import buscar_metas
 from app.periodo import TZ_SP, eh_mes_inteiro, hoje_sp, resolver_periodo
 from app.planilhas import COLUNAS_POR_TABELA, normalizar
 
-# Badge do ranking da /sdr: pendentes + aprovados + rejeitados (o velocímetro do Funil SDR segue só approved/pending).
-STATUS_BADGE_SDR = ("approved", "pending", "rejected")
+# Pendentes + aprovados + rejeitados: badge do ranking da /sdr e velocímetro do Funil SDR.
+STATUS_INSCRICOES_SED = ("approved", "pending", "rejected")
 
 router = APIRouter(tags=["funil"])
 
@@ -204,14 +204,14 @@ def get_funil_sdr(
     precisa_inscritos_hoje = p.granularidade in ("dia", "semana") and dados_evento is not None and bool(dados_evento.data)
     inscritos_periodo, inscritos_hoje = (0, 0) if dados_evento is None else em_paralelo(
         lambda: obter_ou_calcular(
-            f"evento:{dados_evento.id}:inscritos:{p.inicio}:{p.fim}",
+            f"evento:{dados_evento.id}:inscritos:{p.inicio}:{p.fim}:todos",
             ttl,
-            lambda: contar_inscritos_no_periodo(dados_evento.id, p.inicio, p.fim),
+            lambda: contar_inscritos_no_periodo(dados_evento.id, p.inicio, p.fim, status=STATUS_INSCRICOES_SED),
         ),
         lambda: obter_ou_calcular(
-            f"evento:{dados_evento.id}:inscritos:{hoje}:{hoje}",
+            f"evento:{dados_evento.id}:inscritos:{hoje}:{hoje}:todos",
             ttl,
-            lambda: contar_inscritos_no_periodo(dados_evento.id, hoje, hoje),
+            lambda: contar_inscritos_no_periodo(dados_evento.id, hoje, hoje, status=STATUS_INSCRICOES_SED),
         )
         if precisa_inscritos_hoje
         else 0,
@@ -225,7 +225,7 @@ def get_funil_sdr(
             meta_velocimetro = sdr.meta_velocimetro_inscricoes(
                 p.granularidade,
                 dados_evento.capacidade,
-                dados_evento.aprovados + dados_evento.pendentes - inscritos_hoje,
+                dados_evento.inscritos - inscritos_hoje,
                 funil_evento.data_do_evento_sp(dados_evento.data),
                 hoje,
             )
@@ -238,8 +238,8 @@ def get_funil_sdr(
             "id": dados_evento.id,
             "titulo": dados_evento.titulo,
             "data": dados_evento.data,
-            # Aqui inscrito = aprovado + pendente (recusado não conta), diferente da Geral.
-            "inscritos": dados_evento.aprovados + dados_evento.pendentes,
+            # Os 3 status (pendente, aprovado, rejeitado), como na Geral.
+            "inscritos": dados_evento.inscritos,
             # Os mesmos inscritos, só os feitos dentro do filtro de data (velocímetro).
             "inscritos_periodo": inscritos_periodo,
             "aprovados": dados_evento.aprovados,
@@ -316,7 +316,7 @@ def get_pagina_sdr(
     inscritos_sed_mes = None if dados_evento is None else obter_ou_calcular(
         f"pagina-sdr:inscritos-sed:{dados_evento.id}:{p.inicio}:{p.fim}",
         ttl,
-        lambda: contar_inscritos_no_periodo(dados_evento.id, p.inicio, p.fim, status=STATUS_BADGE_SDR),
+        lambda: contar_inscritos_no_periodo(dados_evento.id, p.inicio, p.fim, status=STATUS_INSCRICOES_SED),
     )
     inscricoes_mes = sdr.inscricoes_do_mes(linhas, [s["id"] for s in sdrs], hoje)
     return {

@@ -504,13 +504,13 @@ def test_funil_sdr_traz_a_proxima_confraria_para_o_velocimetro(monkeypatch):
     corpo = client.get("/funil-sdr", params={"granularidade": "mes", "periodo": "2026-11"}).json()
     assert corpo["evento"] == {
         "id": "e1", "titulo": "Confraria Akeel SP", "data": "2026-11-20T22:00:00",
-        "inscritos": 3, "inscritos_periodo": 2, "aprovados": 1, "pendentes": 2, "rejeitados": 1,
+        "inscritos": 4, "inscritos_periodo": 2, "aprovados": 1, "pendentes": 2, "rejeitados": 1,
         "capacidade": 80, "meta_velocimetro": 80,  # mês: a capacidade
     }
-    # Inscritos do velocímetro: só approved/pending, feitos no mês (meia-noite de SP em UTC).
+    # Inscritos do velocímetro: pendentes + aprovados + rejeitados, feitos no mês (meia-noite de SP em UTC).
     assert filtros_periodo == [{
         "event_id": "eq.e1",
-        "status": "in.(approved,pending)",
+        "status": "in.(approved,pending,rejected)",
         "and": '(created_at.gte."2026-11-01T03:00:00Z",created_at.lt."2026-12-01T03:00:00Z")',
     }]
 
@@ -530,13 +530,13 @@ def test_funil_sdr_no_filtro_de_dia_meta_do_velocimetro_e_o_que_falta_dividido_p
             filtros_hoje.append(filtros)
             return [{"id": "r1"}, {"id": "r2"}]  # 2 inscrições feitas hoje
         if tabela == "registrations":
-            # 70 aprovados/pendentes agora; até ontem eram 68.
+            # 70 aprovados + 1 rejeitado agora = 71 inscritos; até ontem eram 69.
             return [{"event_id": "e1", "status": "approved"}] * 70 + [{"event_id": "e1", "status": "rejected"}]
         return _fake_query(tabela, filtros, *a, **kw)
 
     monkeypatch.setattr(fontes_banco_mod, "query", query_com_evento)
     corpo = client.get("/funil-sdr", params={"granularidade": "dia", "periodo": "2026-11-23"}).json()
-    # Faltam 80 − 68 = 12 em 3 dias (seg 23 a qua 25): 4 por dia (fixa no dia, as 2 de hoje não abatem).
+    # Faltam 80 − 69 = 11 em 3 dias (seg 23 a qua 25): 11 / 3 arredondado para cima = 4 por dia (fixa no dia, as 2 de hoje não abatem).
     assert corpo["evento"]["meta_velocimetro"] == 4
     assert corpo["evento"]["inscritos_periodo"] == 2
     assert all('"2026-11-23T03:00:00Z"' in f["and"] for f in filtros_hoje)
