@@ -173,6 +173,20 @@ def test_proxima_imersao_filtra_titulo_e_data_a_partir_de_agora(monkeypatch):
     assert chamadas[0] == ("ler_eventos_a_partir_de", (agora, 1), {"titulo_contem": "imers"})
 
 
+def test_contar_inscritos_no_periodo_repassa_os_status_pedidos(monkeypatch):
+    pedidos: list[tuple] = []
+
+    def fake(id_evento, de, ate, status=("approved", "pending")):
+        pedidos.append(status)
+        return [{"id": 1}, {"id": 2}, {"id": 3}]
+
+    monkeypatch.setattr(sed_mod, "ler_inscricoes_no_periodo", fake)
+    com_recusado = banco_mod.contar_inscritos_no_periodo("e1", date(2026, 11, 23), date(2026, 11, 29), status=("approved", "pending", "rejected"))
+    padrao = banco_mod.contar_inscritos_no_periodo("e1", date(2026, 11, 23), date(2026, 11, 29))
+    assert (com_recusado, padrao) == (3, 3)
+    assert pedidos == [("approved", "pending", "rejected"), ("approved", "pending")]
+
+
 # --- buscar_logs (dash2.logs_pipedrive, espelho da planilha de logs)
 
 
