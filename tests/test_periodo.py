@@ -96,27 +96,29 @@ def test_resolver_periodo_custom_invalido(valor):
         resolver_periodo("custom", valor)
 
 
-def test_dias_uteis_totais_mes_inteiro_22_ano_inteiro_264_resto_dias_reais():
+def test_dias_uteis_totais_mes_inteiro_usa_dias_mes_e_ano_inteiro_12_vezes(monkeypatch):
+    import dataclasses
+
     from app import periodo
 
-    assert periodo.dias_uteis_totais(date(2026, 2, 1), date(2026, 2, 28)) == 22
-    assert periodo.dias_uteis_totais(date(2026, 12, 1), date(2026, 12, 31)) == 22
-    assert periodo.dias_uteis_totais(date(2026, 9, 1), date(2026, 9, 30)) == 22
-    assert periodo.dias_uteis_totais(date(2026, 1, 1), date(2026, 12, 31)) == 264
+    monkeypatch.setattr(periodo, "settings", dataclasses.replace(periodo.settings, dias_mes=20))
+    assert periodo.dias_uteis_totais(date(2026, 2, 1), date(2026, 2, 28)) == 20
+    assert periodo.dias_uteis_totais(date(2026, 12, 1), date(2026, 12, 31)) == 20
+    assert periodo.dias_uteis_totais(date(2026, 1, 1), date(2026, 12, 31)) == 240
     assert periodo.dias_uteis_totais(date(2026, 9, 14), date(2026, 9, 20)) == 5
-    assert periodo.dias_uteis_totais(date(2026, 9, 28), date(2026, 10, 2)) == 5
-    assert periodo.dias_uteis_totais(date(2026, 9, 19), date(2026, 9, 19)) == 0
-    assert periodo.dias_uteis_totais(date(2026, 12, 1), date(2026, 12, 15)) == 11
+
+    monkeypatch.setattr(periodo, "settings", dataclasses.replace(periodo.settings, dias_mes=21))
+    assert periodo.dias_uteis_totais(date(2026, 12, 1), date(2026, 12, 31)) == 21
 
 
 def test_dias_uteis_meta_limita_decorridos_ao_total():
     dez_inicio, dez_fim = date(2026, 12, 1), date(2026, 12, 31)
-    assert dias_uteis_meta(dez_inicio, dez_fim, date(2026, 12, 31)) == {"decorridos": 22, "total": 22}
-    assert dias_uteis_meta(dez_inicio, dez_fim, date(2026, 12, 15)) == {"decorridos": 11, "total": 22}
+    assert dias_uteis_meta(dez_inicio, dez_fim, date(2026, 12, 31)) == {"decorridos": 20, "total": 20}
+    assert dias_uteis_meta(dez_inicio, dez_fim, date(2026, 12, 15)) == {"decorridos": 11, "total": 20}
 
     fev_inicio, fev_fim = date(2026, 2, 1), date(2026, 2, 28)
-    assert dias_uteis_meta(fev_inicio, fev_fim, date(2026, 2, 27)) == {"decorridos": 20, "total": 22}
-    assert dias_uteis_meta(fev_inicio, fev_fim, date(2026, 1, 10)) == {"decorridos": 0, "total": 22}
+    assert dias_uteis_meta(fev_inicio, fev_fim, date(2026, 2, 27)) == {"decorridos": 20, "total": 20}
+    assert dias_uteis_meta(fev_inicio, fev_fim, date(2026, 1, 10)) == {"decorridos": 0, "total": 20}
 
 
 @pytest.mark.parametrize(

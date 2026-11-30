@@ -66,7 +66,7 @@ def test_meta_editada_em_outubro_vale_tambem_em_setembro(monkeypatch):
         [{"id_user": ANA, "cargo": "sdr", "metrica": "numeros_captados", "valor_diario": 6}],
     )
     metas = buscar_metas()
-    assert metas.por_usuario(date(2026, 9, 1), date(2026, 9, 30), ANA, "sdr", "numeros_captados") == 6 * 22
+    assert metas.por_usuario(date(2026, 9, 1), date(2026, 9, 30), ANA, "sdr", "numeros_captados") == 6 * 20
     assert metas.por_usuario(date(2026, 10, 6), date(2026, 10, 6), ANA, "sdr", "numeros_captados") == 6
 
 
@@ -93,13 +93,13 @@ def _metas(diaria: int = 4) -> Metas:
 
 
 def test_mes_inteiro_multiplica_pelos_dias_uteis_do_mes():
-    assert _metas().por_usuario(date(2026, 9, 1), date(2026, 9, 30), ANA, "sdr", "numeros_captados") == 88
+    assert _metas().por_usuario(date(2026, 9, 1), date(2026, 9, 30), ANA, "sdr", "numeros_captados") == 80
 
 
-def test_mes_inteiro_cobra_22_dias_mesmo_com_20_ou_23_dias_reais():
-    # Fevereiro/2026 tem 20 dias úteis e dezembro/2026 tem 23; a regra da planilha cobra 22.
-    assert _metas().por_usuario(date(2026, 2, 1), date(2026, 2, 28), ANA, "sdr", "numeros_captados") == 88
-    assert _metas().por_usuario(date(2026, 12, 1), date(2026, 12, 31), ANA, "sdr", "numeros_captados") == 88
+def test_mes_inteiro_cobra_dias_mes_mesmo_com_20_ou_23_dias_reais():
+    # Fevereiro/2026 tem 20 dias úteis e dezembro/2026 tem 23; a regra da planilha cobra 20.
+    assert _metas().por_usuario(date(2026, 2, 1), date(2026, 2, 28), ANA, "sdr", "numeros_captados") == 80
+    assert _metas().por_usuario(date(2026, 12, 1), date(2026, 12, 31), ANA, "sdr", "numeros_captados") == 80
 
 
 def test_um_dia_util_devolve_a_propria_diaria():
@@ -114,9 +114,9 @@ def test_sabado_sozinho_nao_cobra_meta():
     assert _metas().por_usuario(date(2026, 9, 19), date(2026, 9, 19), ANA, "sdr", "numeros_captados") == 0
 
 
-def test_ano_inteiro_multiplica_por_22_vezes_12():
-    # Regra da planilha: 22 dias úteis por mês × 12.
-    assert _metas().por_usuario(date(2026, 1, 1), date(2026, 12, 31), ANA, "sdr", "numeros_captados") == 4 * 264
+def test_ano_inteiro_multiplica_por_dias_mes_vezes_12():
+    # Regra da planilha: 20 dias úteis por mês × 12.
+    assert _metas().por_usuario(date(2026, 1, 1), date(2026, 12, 31), ANA, "sdr", "numeros_captados") == 4 * 240
 
 
 def test_intervalo_custom_que_atravessa_meses():
