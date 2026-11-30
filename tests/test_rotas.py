@@ -6,6 +6,7 @@ rotas do FastAPI. Toda I/O de banco é substituída por `query()` monkeypatched.
 """
 from __future__ import annotations
 
+import dataclasses
 import threading
 from datetime import date
 
@@ -16,7 +17,7 @@ from app import workers
 from app.auth import exigir_usuario
 from app.dominios.funil import evento as funil_evento_mod
 from app.dominios.funil import pipedrive as funil_pipedrive_mod
-from app.dominios.funil.pipedrive import DadosPipedrive, Fato
+from app.dominios.funil.pipedrive import DadosPipedrive, Fato, FatoOrigem
 from app.dominios.geral import rotas as geral_rotas_mod
 from app.fontes import banco as fontes_banco_mod
 from app.fontes import pipedrive as fonte_pipedrive_mod
@@ -302,7 +303,12 @@ def test_funil_linkedin_numeros_captados_vem_do_pipedrive(monkeypatch):
     assert chamadas == [(date(2026, 11, 1), date(2026, 11, 30))]
 
 
-def test_funil_devolve_meta_de_numeros_captados_do_seller_no_periodo(monkeypatch):
+def test_funil_no_mes_inteiro_meta_de_numeros_captados_e_a_fixa_de_cada_canal(monkeypatch):
+    from app.dominios.funil import rotas as funil_rotas_mod
+
+    monkeypatch.setattr(
+        funil_rotas_mod, "settings", dataclasses.replace(funil_rotas_mod.settings, meta_num_captados_mes=250)
+    )
     monkeypatch.setattr(
         f"{__name__}._USERS",
         [*_USERS, {"id": 4, "nome": "Duda", "email": None, "imagem_url": None, "active": True}],
@@ -316,17 +322,18 @@ def test_funil_devolve_meta_de_numeros_captados_do_seller_no_periodo(monkeypatch
         lambda: [{"id_user": 4, "cargo": "seller", "metrica": "numeros_captados", "valor_diario": 4}],
     )
 
-    mes = cliente.get("/funil/linkedin", params={"granularidade": "mes", "periodo": "2026-11"}).json()
-    assert mes["meta_numeros_captados"] == 88  # 4 por dia × 22 dias úteis do mês
-    assert "dashboard" not in mes
-
+    mes_linkedin = cliente.get("/funil/linkedin", params={"granularidade": "mes", "periodo": "2026-11"}).json()
+    mes_instagram = cliente.get("/funil/instagram", params={"granularidade": "mes", "periodo": "2026-11"}).json()
     semana = cliente.get("/funil/linkedin", params={"granularidade": "semana", "periodo": "2026-W46"}).json()
+    assert mes_linkedin["meta_numeros_captados"] == 250
+    assert mes_instagram["meta_numeros_captados"] == 250
     assert semana["meta_numeros_captados"] == 20  # 4 × 5
 
-
-def test_funil_sem_seller_ligado_nao_tem_meta(monkeypatch):
-    corpo = _client(monkeypatch).get("/funil/linkedin", params={"granularidade": "mes", "periodo": "2026-11"}).json()
-    assert corpo["meta_numeros_captados"] is None
+    monkeypatch.setattr(f"{__name__}._CONTAS", [{"id": 1, "nome": "Jacob", "id_seller": None}])
+    sem_seller_mes = cliente.get("/funil/linkedin", params={"granularidade": "mes", "periodo": "2026-11"}).json()
+    sem_seller_semana = cliente.get("/funil/linkedin", params={"granularidade": "semana", "periodo": "2026-W46"}).json()
+    assert sem_seller_mes["meta_numeros_captados"] == 250
+    assert sem_seller_semana["meta_numeros_captados"] is None
 
 
 def test_seller_200_com_numeros_captados_do_banco_e_meta_por_seller(monkeypatch):
@@ -376,8 +383,8 @@ def test_seller_200_com_numeros_captados_do_banco_e_meta_por_seller(monkeypatch)
     assert corpo["periodo"] == {"granularidade": "mes", "inicio": "2026-11-01", "fim": "2026-11-30"}
     assert corpo["avisos"] == []
     assert corpo["sellers"] == [
-        {"id_user": "4", "nome": "Duda", "imagem_url": None, "numeros_captados": 0, "numeros_captados_hoje": 0, "meta": None},
-        {"id_user": "13", "nome": "Lucas", "imagem_url": "l.png", "numeros_captados": 10, "numeros_captados_hoje": 6, "meta": 66},
+        {"id_user": "4", "nome": "Duda", "imagem_url": None, "numeros_captados": 0, "numeros_captados_hoje": 0, "meta": 250},
+        {"id_user": "13", "nome": "Lucas", "imagem_url": "l.png", "numeros_captados": 10, "numeros_captados_hoje": 6, "meta": 250},
     ]
 
 
@@ -453,19 +460,22 @@ def test_funil_sdr_200_com_sdrs_e_metricas_do_dashboard(monkeypatch):
                 Fato("abordagens", "linkedin", 25564860, 507, "2026-11-03"),
             ],
             {501: (55,)},
+            [FatoOrigem("abordados", "linkedin", "2026-11-03"), FatoOrigem("inscritos", "indicacao", "2026-11-06")],
         ),
     )
     monkeypatch.setenv("PIPE_ID_ETIQUETA_PESSOA_LINKEDIN_JACOB", "55")
     resposta = client.get("/funil-sdr", params={"granularidade": "mes", "periodo": "2026-11"})
     assert resposta.status_code == 200
     corpo = resposta.json()
-    assert set(corpo) == {"periodo", "dias_uteis", "avisos", "metricas_time", "funil", "sdrs", "evento"}
+    assert set(corpo) == {"periodo", "dias_uteis", "avisos", "metricas_time", "funis", "sdrs", "evento"}
     assert corpo["evento"] is None  # sem Confraria agendada
-    # Oportunidades = números captados LinkedIn do Pipedrive (1 na conta + 1 sem conta) + Instagram do Pipedrive (1, sem perfil → sem_conta)
-    # + indicações do SDR (1).
-    assert corpo["funil"] == {
-        "numeros_captados": 3, "indicacoes": 1, "oportunidades": 4, "abordados": 2, "respondidos": 1, "inscritos": 3,
+    # Geral = soma das 3 origens. Oportunidades = números captados LinkedIn (2) + Instagram (1) do Pipedrive + indicações (1).
+    assert corpo["funis"]["geral"] == {
+        "numeros_captados": 3, "indicacoes": 1, "oportunidades": 4, "abordados": 1, "respondidos": 0, "inscritos": 1,
     }
+    assert corpo["funis"]["linkedin"]["oportunidades"] == 2
+    assert corpo["funis"]["instagram"]["oportunidades"] == 1
+    assert corpo["funis"]["indicacao"]["inscritos"] == 1
     assert [(s["nome"], s["metricas"]["abordagens"], s["metricas"]["respondidos"], s["metricas"]["indicacoes"], s["metricas"]["inscricoes_realizadas"]) for s in corpo["sdrs"]] == [
         ("Nathan", 0, 0, 0, 3),
         ("Juca", 2, 1, 1, 0),
@@ -494,13 +504,13 @@ def test_funil_sdr_traz_a_proxima_confraria_para_o_velocimetro(monkeypatch):
     corpo = client.get("/funil-sdr", params={"granularidade": "mes", "periodo": "2026-11"}).json()
     assert corpo["evento"] == {
         "id": "e1", "titulo": "Confraria Akeel SP", "data": "2026-11-20T22:00:00",
-        "inscritos": 3, "inscritos_periodo": 2, "aprovados": 1, "pendentes": 2, "rejeitados": 1, "almocos_pagos": 0,
+        "inscritos": 4, "inscritos_periodo": 2, "aprovados": 1, "pendentes": 2, "rejeitados": 1,
         "capacidade": 80, "meta_velocimetro": 80,  # mês: a capacidade
     }
-    # Inscritos do velocímetro: só approved/pending, feitos no mês (meia-noite de SP em UTC).
+    # Inscritos do velocímetro: pendentes + aprovados + rejeitados, feitos no mês (meia-noite de SP em UTC).
     assert filtros_periodo == [{
         "event_id": "eq.e1",
-        "status": "in.(approved,pending)",
+        "status": "in.(approved,pending,rejected)",
         "and": '(created_at.gte."2026-11-01T03:00:00Z",created_at.lt."2026-12-01T03:00:00Z")',
     }]
 
@@ -520,13 +530,13 @@ def test_funil_sdr_no_filtro_de_dia_meta_do_velocimetro_e_o_que_falta_dividido_p
             filtros_hoje.append(filtros)
             return [{"id": "r1"}, {"id": "r2"}]  # 2 inscrições feitas hoje
         if tabela == "registrations":
-            # 70 aprovados/pendentes agora; até ontem eram 68.
+            # 70 aprovados + 1 rejeitado agora = 71 inscritos; até ontem eram 69.
             return [{"event_id": "e1", "status": "approved"}] * 70 + [{"event_id": "e1", "status": "rejected"}]
         return _fake_query(tabela, filtros, *a, **kw)
 
     monkeypatch.setattr(fontes_banco_mod, "query", query_com_evento)
     corpo = client.get("/funil-sdr", params={"granularidade": "dia", "periodo": "2026-11-23"}).json()
-    # Faltam 80 − 68 = 12 em 3 dias (seg 23 a qua 25): 4 por dia (fixa no dia, as 2 de hoje não abatem).
+    # Faltam 80 − 69 = 11 em 3 dias (seg 23 a qua 25): 11 / 3 arredondado para cima = 4 por dia (fixa no dia, as 2 de hoje não abatem).
     assert corpo["evento"]["meta_velocimetro"] == 4
     assert corpo["evento"]["inscritos_periodo"] == 2
     assert all('"2026-11-23T03:00:00Z"' in f["and"] for f in filtros_hoje)
@@ -572,9 +582,9 @@ def test_funil_sdr_com_evento_escolhido_traz_os_numeros_dele(monkeypatch):
     assert (corpo["evento"]["id"], corpo["evento"]["aprovados"], corpo["evento"]["rejeitados"]) == ("e-antigo", 2, 1)
 
 
-def test_funil_sdr_mostra_os_almocos_pagos_do_evento(monkeypatch):
+def test_funil_sdr_nao_busca_os_almocos_pagos(monkeypatch):
     client = _client(monkeypatch)
-    datas_almocos: list[date] = []
+    chamadas: list = []
 
     def query_com_evento(tabela, filtros=None, *a, **kw):
         if tabela == "events":
@@ -584,39 +594,14 @@ def test_funil_sdr_mostra_os_almocos_pagos_do_evento(monkeypatch):
         return _fake_query(tabela, filtros, *a, **kw)
 
     def almocos_falso(data_evento):
-        datas_almocos.append(data_evento)
+        chamadas.append(data_evento)
         return 7
 
     monkeypatch.setattr(fontes_banco_mod, "query", query_com_evento)
     monkeypatch.setattr(funil_evento_mod, "buscar_almocos_pagos", almocos_falso)
-    corpo = client.get("/funil-sdr", params={"granularidade": "mes", "periodo": "2026-11", "evento": "e-antigo"}).json()
-    assert corpo["evento"]["almocos_pagos"] == 7
-    assert datas_almocos == [date(2026, 10, 10)]
-
-
-def test_funil_sdr_busca_os_almocos_junto_com_os_dados_do_pipedrive(monkeypatch):
-    # Os dois só passam da barreira se estiverem rodando juntos; almoços depois do Pipedrive estoura a barreira.
-    client = _client(monkeypatch)
-    barreira = threading.Barrier(2, timeout=2)
-
-    def query_com_evento(tabela, filtros=None, *a, **kw):
-        if tabela == "events":
-            return [{"id": "e-antigo", "title": "Confraria Akeel RJ", "event_date": "2026-10-10T22:00:00", "capacity": 50}]
-        return _fake_query(tabela, filtros, *a, **kw)
-
-    def pipedrive_falso(inicio, fim):
-        barreira.wait()
-        return funil_pipedrive_mod.VAZIO
-
-    def almocos_falso(data_evento):
-        barreira.wait()
-        return 7
-
-    monkeypatch.setattr(fontes_banco_mod, "query", query_com_evento)
-    monkeypatch.setattr(funil_pipedrive_mod, "buscar_pipedrive", pipedrive_falso)
-    monkeypatch.setattr(funil_evento_mod, "buscar_almocos_pagos", almocos_falso)
-    corpo = client.get("/funil-sdr", params={"granularidade": "mes", "periodo": "2026-11", "evento": "e-antigo"}).json()
-    assert corpo["evento"]["almocos_pagos"] == 7
+    corpo = client.get("/funil-sdr", params={"granularidade": "mes", "periodo": "2026-11"}).json()
+    assert chamadas == []
+    assert "almocos_pagos" not in corpo["evento"]
 
 
 def test_funil_sdr_evento_com_caractere_invalido_400(monkeypatch):
@@ -659,8 +644,8 @@ def test_sdr_200_com_ranking_previsao_e_serie_do_evento(monkeypatch):
     assert sdr["pontuacao"] == 62
     assert sdr["posicao"] == 1
     assert len(sdr["serie_evento"]) == 10  # 20/11 a 01/12 sem os domingos 22 e 29
-    # 3 da planilha (metricas_funil_sdr); meta = 4 × 21 dias seg–sex de novembro (1º ao último dia do mês).
-    assert sdr["ranking_mes"] == {"inscricoes": 3, "inscricoes_hoje": 0, "meta": 84}
+    # 3 da planilha (metricas_funil_sdr); meta = 4 × 20 (DIAS_MES: mês inteiro, 1º ao último dia).
+    assert sdr["ranking_mes"] == {"inscricoes": 3, "inscricoes_hoje": 0, "meta": 80}
     assert corpo["mes_ranking"] == {"inicio": "2026-11-01", "fim": "2026-11-30"}
     assert corpo["janela_meta"] == {"inicio": "2026-11-01", "fim": "2026-11-30"}
     assert corpo["inscritos_sed_mes"] == 0  # o fake do SED não devolve inscrição no período
@@ -744,7 +729,7 @@ def test_sdr_inscricoes_badge_e_meta_do_ranking_usam_o_mes_inteiro(monkeypatch):
     # Mesmo com o evento em 02/12 e 1ª inscrição em 20/11, a janela é 01/11 a 30/11.
     assert corpo["janela_meta"] == {"inicio": "2026-11-01", "fim": "2026-11-30"}
     assert corpo["sdrs"][0]["ranking_mes"]["inscricoes"] == 9
-    assert corpo["sdrs"][0]["ranking_mes"]["meta"] == 4 * 21  # 21 dias seg–sex em novembro/2026
+    assert corpo["sdrs"][0]["ranking_mes"]["meta"] == 4 * 20  # meta = 4 × 20 (DIAS_MES: mês inteiro, 1º ao último dia)
     assert corpo["inscritos_sed_mes"] == 12
     assert chamadas_sed == [("e1", date(2026, 11, 1), date(2026, 11, 30), ("approved", "pending", "rejected"))]
     assert (date(2026, 11, 1), date(2026, 11, 30)) in intervalos

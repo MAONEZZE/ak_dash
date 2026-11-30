@@ -6,9 +6,9 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-TZ_SP = ZoneInfo("America/Sao_Paulo")
+from app.config import settings
 
-DIAS_UTEIS_MES = 22
+TZ_SP = ZoneInfo("America/Sao_Paulo")
 
 
 def hoje_sp() -> date:
@@ -100,15 +100,20 @@ def dias_uteis_decorridos(inicio: date, fim: date, hoje: date | None = None) -> 
     return dias
 
 
+def eh_mes_inteiro(inicio: date, fim: date) -> bool:
+    """Do dia 1 ao último dia do mesmo mês."""
+    return inicio.day == 1 and (inicio.year, inicio.month) == (fim.year, fim.month) and fim.day == calendar.monthrange(fim.year, fim.month)[1]
+
+
 def dias_uteis_totais(inicio: date, fim: date) -> int:
     """Total de dias úteis do período, sem cortar por hoje.
 
-    regra da planilha: mês tem sempre 22 dias úteis.
+    regra da planilha: mês inteiro tem sempre DIAS_MES dias úteis (env).
     """
-    if inicio.day == 1 and (inicio.year, inicio.month) == (fim.year, fim.month) and fim.day == calendar.monthrange(fim.year, fim.month)[1]:
-        return DIAS_UTEIS_MES
+    if eh_mes_inteiro(inicio, fim):
+        return settings.dias_mes
     if inicio == date(inicio.year, 1, 1) and fim == date(inicio.year, 12, 31):
-        return DIAS_UTEIS_MES * 12
+        return settings.dias_mes * 12
     return dias_uteis_decorridos(inicio, fim, hoje=fim)
 
 

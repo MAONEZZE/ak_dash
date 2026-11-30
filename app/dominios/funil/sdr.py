@@ -8,7 +8,7 @@ from app.dominios.funil.evento import data_do_evento_sp
 from app.fontes import sed, supabase
 from app.indicadores import calcular_indicadores
 from app.metricas import nome_exibicao
-from app.periodo import Periodo, dias_uteis_decorridos, dias_uteis_meta, dias_uteis_totais
+from app.periodo import Periodo, dias_uteis_meta, dias_uteis_totais
 from app.pontuacao import atribuir_ranking
 from app.planilhas import COLUNAS_POR_TABELA
 
@@ -181,10 +181,9 @@ def montar_resposta(
     agora: datetime,
     expediente_inicio: time,
     expediente_fim: time,
-    numeros_captados: int,
 ) -> dict:
     """`sdrs`: users ativos com cargo sdr ({id, nome, imagem_url}), na ordem de id.
-    `numeros_captados`: soma dos funis LinkedIn + Instagram no período, topo do funil SDR."""
+    O funil por origem não sai daqui: vem de `pipedrive.funis_por_origem` na rota."""
     ids = [s["id"] for s in sdrs]
     somas = {i: {m: 0 for m in METRICAS} for i in ids}
     series: dict[int, list[dict]] = {i: [] for i in ids}
@@ -217,20 +216,10 @@ def montar_resposta(
             }
         )
 
-    funil = {
-        "numeros_captados": numeros_captados,
-        "indicacoes": total("indicacoes"),
-        "oportunidades": numeros_captados + total("indicacoes"),
-        "abordados": total("abordagens"),
-        "respondidos": total("respondidos"),
-        "inscritos": total("inscricoes_realizadas"),
-    }
-
     return {
         "periodo": {"granularidade": periodo.granularidade, "inicio": periodo.inicio.isoformat(), "fim": periodo.fim.isoformat()},
         "dias_uteis": dias_uteis,
         "metricas_time": metricas_time,
-        "funil": funil,
         "sdrs": [
             {
                 "id_user": str(s["id"]),
@@ -273,7 +262,8 @@ def montar_resposta_pagina_sdr(
 ) -> dict:
     """Cards, ranking, previsão e série do evento por SDR. `dias`: janela de inscrição do evento (vazia sem evento).
     Card "Ranking SDR" (mês `mes_ranking`): inscrições do mês/hoje da planilha (`inscricoes_mes`)
-    (fora delas, zerado); meta = diária × dias seg–sex de `janela_meta`; `inscritos_sed_mes` vai no badge."""
+    (fora delas, zerado); meta = diária × dias úteis totais de `janela_meta` (mês inteiro = DIAS_MES);
+    `inscritos_sed_mes` vai no badge."""
     inscricoes_mes = inscricoes_mes or {}
     ids = [s["id"] for s in sdrs]
     inscricoes = {i: 0 for i in ids}
@@ -319,7 +309,7 @@ def montar_resposta_pagina_sdr(
                 "ranking_mes": {
                     "inscricoes": inscricoes_mes.get(i, {}).get("mes", 0),
                     "inscricoes_hoje": inscricoes_mes.get(i, {}).get("hoje", 0),
-                    "meta": meta_diaria * dias_uteis_decorridos(janela_meta[0], janela_meta[1], hoje=janela_meta[1])
+                    "meta": meta_diaria * dias_uteis_totais(janela_meta[0], janela_meta[1])
                     if janela_meta and meta_diaria
                     else None,
                 },

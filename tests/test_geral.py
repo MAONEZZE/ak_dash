@@ -121,7 +121,7 @@ def test_cada_pessoa_da_tabela_e_cobrada_pela_meta_dela():
     # Antes a meta era do cargo e a tabela mostrava o mesmo número pros dois.
     a = Pessoa(id="9", nome="Nathan", cargo="sdr", email="n@x.com")
     b = Pessoa(id="2", nome="Jonathan", cargo="sdr", email="j@x.com")
-    metas = Metas({  # diárias × 22 dias úteis de set/2026
+    metas = Metas({  # diárias × 20 dias úteis de set/2026
         (NATHAN, "sdr", "ligacoes_realizadas"): 20,
         (JONATHAN, "sdr", "ligacoes_realizadas"): 30,
     })
@@ -133,8 +133,8 @@ def test_cada_pessoa_da_tabela_e_cobrada_pela_meta_dela():
     por_id = {p["id_user"]: p for p in resposta["pessoas"]}
     meta_nathan = next(m for m in por_id[9]["metricas"] if m["metrica"] == "ligacoes_realizadas")
     meta_jonathan = next(m for m in por_id[2]["metricas"] if m["metrica"] == "ligacoes_realizadas")
-    assert meta_nathan["meta"] == 440
-    assert meta_jonathan["meta"] == 660
+    assert meta_nathan["meta"] == 400
+    assert meta_jonathan["meta"] == 600
 
 
 def test_pessoa_sem_meta_propria_fica_com_meta_none_sem_erro():
@@ -195,15 +195,15 @@ def test_dias_uteis_decorridos_e_total_refletem_mes_parcial():
         totais_sdr=_totais({}), totais_closer=_totais({}),
         metas=Metas({}), faturamento=_faturamento_vazio(), eventos=[],
     )
-    # Setembro/2026: dia 1 é terça. Até 14/09 (segunda) são 10 dias úteis; o mês inteiro tem 22.
+    # Setembro/2026: dia 1 é terça. Até 14/09 (segunda) são 10 dias úteis; o mês inteiro tem 20.
     assert resposta["dias_uteis"]["decorridos"] == 10
-    assert resposta["dias_uteis"]["total"] == 22
+    assert resposta["dias_uteis"]["total"] == 20
 
 
 def test_meta_usa_o_mes_inteiro_mesmo_com_periodo_de_saida_capado():
     # Meta cheia do mês (decisão de produto) não diminui só porque o mês
     # ainda não terminou — usa periodo_metas (mês inteiro), não periodo_saida.
-    # Card da empresa = soma das metas do time: um SDR só, 20/dia × 22.
+    # Card da empresa = soma das metas do time: um SDR só, 20/dia × 20.
     sdr = [Pessoa(id="9", nome="Nathan", cargo="sdr", email="n@x.com")]
     metas = Metas({(NATHAN, "sdr", "ligacoes_realizadas"): 20})
     resposta = _montar(
@@ -212,7 +212,7 @@ def test_meta_usa_o_mes_inteiro_mesmo_com_periodo_de_saida_capado():
         metas=metas, faturamento=_faturamento_vazio(), eventos=[],
     )
     card = next(c for c in resposta["cards"] if c["metrica"] == "ligacoes_realizadas")
-    assert card["meta"] == 440
+    assert card["meta"] == 400
 
 
 def test_dias_uteis_com_granularidade_dia():
@@ -228,7 +228,7 @@ def test_dias_uteis_com_granularidade_dia():
     assert resposta["dias_uteis"] == {"decorridos": 1, "total": 1}
 
 
-def test_mes_com_23_dias_uteis_reais_usa_22_nos_dias_e_na_meta():
+def test_mes_com_23_dias_uteis_reais_usa_dias_mes_nos_dias_e_na_meta():
     dezembro = Periodo("mes", date(2026, 12, 1), date(2026, 12, 31))
     sdr = [Pessoa(id="9", nome="Nathan", cargo="sdr", email="n@x.com")]
     metas = Metas({(NATHAN, "sdr", "ligacoes_realizadas"): 20})
@@ -238,9 +238,9 @@ def test_mes_com_23_dias_uteis_reais_usa_22_nos_dias_e_na_meta():
         totais_sdr=_totais({(9, "ligacoes_realizadas"): 100}), totais_closer=_totais({}),
         metas=metas, faturamento=_faturamento_vazio(), eventos=[],
     )
-    assert resposta["dias_uteis"] == {"decorridos": 22, "total": 22}
+    assert resposta["dias_uteis"] == {"decorridos": 20, "total": 20}
     card = next(c for c in resposta["cards"] if c["metrica"] == "ligacoes_realizadas")
-    assert card["meta"] == 440
+    assert card["meta"] == 400
 
 
 def test_inscritos_e_aprovados_nao_sao_mais_card_de_periodo():
@@ -363,7 +363,7 @@ def test_varios_closers_sem_meta_aparecem_todos_no_ranking_por_quantidade():
 
 def test_meta_do_card_da_empresa_e_a_soma_das_metas_do_time():
     # Reuniões agendadas: 4/dia + 6/dia (SDRs) + 4/dia (Closer) = 14/dia ->
-    # 308 no mês (22 dias úteis). `dash.metricas_metas` não guarda linha de
+    # 280 no mês (20 dias úteis). `dash.metricas_metas` não guarda linha de
     # empresa; o número acompanha o time sozinho — e agora respeita quem tem
     # meta maior, em vez de multiplicar uma média pelo tamanho do time.
     sdr = [
@@ -382,7 +382,7 @@ def test_meta_do_card_da_empresa_e_a_soma_das_metas_do_time():
         metas=metas, faturamento=_faturamento_vazio(), eventos=[],
     )
     card = next(c for c in resposta["cards"] if c["metrica"] == "reunioes_agendadas")
-    assert card["meta"] == (4 + 6 + 4) * 22
+    assert card["meta"] == (4 + 6 + 4) * 20
 
 
 def test_card_com_meta_so_de_parte_do_time_usa_a_meta_de_quem_tem():
@@ -397,7 +397,7 @@ def test_card_com_meta_so_de_parte_do_time_usa_a_meta_de_quem_tem():
         metas=metas, faturamento=_faturamento_vazio(), eventos=[],
     )
     card = next(c for c in resposta["cards"] if c["metrica"] == "reunioes_agendadas")
-    assert card["meta"] == 4 * 22
+    assert card["meta"] == 4 * 20
 
 
 def test_oportunidade_junta_indicacoes_do_sdr_e_do_closer():
@@ -415,7 +415,7 @@ def test_oportunidade_junta_indicacoes_do_sdr_e_do_closer():
     )
     card = next(c for c in resposta["cards"] if c["metrica"] == "oportunidade")
     assert card["realizado"] == 8
-    assert card["meta"] == (4 * 22) + (10 * 22)
+    assert card["meta"] == (4 * 20) + (10 * 20)
 
 
 def test_cards_escuros_saem_do_faturamento_do_mes_nao_do_periodo_pedido():
@@ -514,7 +514,7 @@ def test_card_de_dois_cargos_usa_a_meta_de_quem_tem_mesmo_com_um_cargo_sem_meta(
     )
     card = next(c for c in resposta["cards"] if c["metrica"] == "inscricoes_realizadas")
     assert card["realizado"] == 7
-    assert card["meta"] == 4 * 22
+    assert card["meta"] == 4 * 20
 
 
 def test_colunas_do_sdr_na_tabela():
@@ -560,7 +560,7 @@ def test_oportunidade_soma_indicacoes_e_inscricoes_do_sdr_e_do_closer():
     )
     card = next(c for c in resposta["cards"] if c["metrica"] == "oportunidade")
     assert card["realizado"] == 1 + 2 + 3 + 5
-    assert card["meta"] == (2 + 3) * 22
+    assert card["meta"] == (2 + 3) * 20
 
 
 def test_card_ligacoes_realizadas_soma_sdr_e_closer():

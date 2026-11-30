@@ -1,8 +1,10 @@
 """Testes de `dominios/funil/sdr.py` — página Funil SDR."""
 from __future__ import annotations
 
+import dataclasses
 from datetime import date, datetime, time
 
+from app import periodo as periodo_mod
 from app.dominios.funil import sdr
 from app.fontes import supabase
 from app.periodo import TZ_SP, resolver_periodo
@@ -51,7 +53,7 @@ def test_montar_resposta_soma_por_sdr_e_calcula_metricas_do_time():
     corpo = sdr.montar_resposta(
         periodo, sdrs, linhas, METAS,
         hoje=date(2026, 11, 16), agora=datetime(2026, 11, 16, 12, tzinfo=TZ_SP),
-        expediente_inicio=time(10), expediente_fim=time(19), numeros_captados=40,
+        expediente_inicio=time(10), expediente_fim=time(19),
     )
 
     assert [s["nome"] for s in corpo["sdrs"]] == ["Juca", "Jennifer"]
@@ -60,10 +62,6 @@ def test_montar_resposta_soma_por_sdr_e_calcula_metricas_do_time():
     }
     assert [d["data"] for d in corpo["sdrs"][0]["serie"]] == ["2026-11-03", "2026-11-05"]
     assert corpo["sdrs"][1]["metricas"]["respondidos"] == 34
-    # Funil do time: oportunidades = números captados (LinkedIn + Instagram) + indicações dos SDRs.
-    assert corpo["funil"] == {
-        "numeros_captados": 40, "indicacoes": 2, "oportunidades": 42, "abordados": 30, "respondidos": 42, "inscritos": 6,
-    }
     assert corpo["sdrs"][1]["id_user"] == "14"
 
     inscricoes, indicacoes, reunioes = corpo["metricas_time"]
@@ -86,12 +84,11 @@ def test_montar_resposta_linhas_antes_do_periodo_so_entram_na_serie():
     corpo = sdr.montar_resposta(
         periodo, [{"id": 11, "nome": "Juca", "imagem_url": None}], linhas, METAS,
         hoje=date(2026, 11, 16), agora=datetime(2026, 11, 16, 12, tzinfo=TZ_SP),
-        expediente_inicio=time(10), expediente_fim=time(19), numeros_captados=0,
+        expediente_inicio=time(10), expediente_fim=time(19),
     )
     (juca,) = corpo["sdrs"]
     assert [d["data"] for d in juca["serie"]] == ["2026-11-12", "2026-11-16"]
     assert juca["metricas"]["abordagens"] == 2
-    assert corpo["funil"]["inscritos"] == 1
     assert corpo["metricas_time"][2]["realizado"] == 1  # reuniões agendadas só do dia
 
 
@@ -308,3 +305,21 @@ def test_ranking_do_mes_usa_inscricoes_da_planilha_e_meta_diaria_vezes_dias_utei
     )
     assert sem_janela["janela_meta"] is None
     assert [c["ranking_mes"]["meta"] for c in sem_janela["sdrs"]] == [None, None]
+
+
+def test_ranking_no_mes_inteiro_usa_meta_diaria_vezes_dias_mes(monkeypatch):
+    monkeypatch.setattr(periodo_mod, "settings", dataclasses.replace(periodo_mod.settings, dias_mes=20))
+    p = resolver_periodo("mes", "2026-11")
+    sdrs = [{"id": 11, "nome": "Juca", "imagem_url": None}, {"id": 14, "nome": "Jennifer", "imagem_url": None}]
+
+    corpo = sdr.montar_resposta_pagina_sdr(
+        p, sdrs, [], [], {}, METAS, None, [], date(2026, 11, 25),
+        mes_ranking=(date(2026, 11, 1), date(2026, 11, 30)),
+        janela_meta=(date(2026, 11, 1), date(2026, 11, 30)),
+        inscricoes_mes={},
+        inscritos_sed_mes=None,
+    )
+
+    por_id = {c["id_user"]: c["ranking_mes"]["meta"] for c in corpo["sdrs"]}
+    # diária × DIAS_MES (20), e não os 21 dias seg–sex reais de novembro
+    assert por_id == {"11": 140, "14": 120}

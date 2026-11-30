@@ -31,12 +31,25 @@ def test_faturamento_e_liquidado_vem_de_notas_financeiro(monkeypatch):
     resultado = banco_mod.buscar_faturamento(date(2026, 11, 1), date(2026, 11, 27), [1, 3])
 
     assert chamadas == [(date(2026, 11, 1), date(2026, 11, 27))]
-    assert resultado.empresa["faturamento"] == 37000
+    # faturamento pelo mês da aba, como o liquidado; a nota de outubro fica de fora
+    assert resultado.empresa["faturamento"] == 40000
     assert resultado.empresa["liquidado"] == 8000
     assert resultado.por_pessoa == {
         1: {"faturamento": None, "liquidado": 5000, "inscritos": None, "aprovados": None},
         3: {"faturamento": None, "liquidado": 2000, "inscritos": None, "aprovados": None},
     }
+
+
+def test_faturamento_sem_valor_da_venda_no_mes_e_none(monkeypatch):
+    monkeypatch.setattr(
+        supabase_mod,
+        "ler_notas_financeiro_do_periodo",
+        lambda inicio, fim: [{"mes": "2026-10-01", "data_referencia": "2026-10-01", "valor_venda": None, "valor_pago": 3000, "id_vendedor": None}],
+    )
+    resultado = banco_mod.buscar_faturamento(date(2026, 10, 1), date(2026, 10, 31), [])
+
+    assert resultado.empresa["faturamento"] is None
+    assert resultado.empresa["liquidado"] == 3000
 
 
 # --- buscar_confrarias_do_mes (segundo Supabase, lido por `app.fontes.sed`)

@@ -96,7 +96,10 @@ def ler_aba_nfs(linhas: list[list], ano: int, mes: int) -> list[dict]:
     notas = []
     for n, linha in enumerate(linhas[1:], start=2):
         cliente = _texto(linha, "cliente")
-        if cliente is None:
+        valor_pago = valor_monetario(_cru(linha, "valor pago"))
+        valor_venda = valor_monetario(_cru(linha, "valor da venda"))
+        # Linha sem Cliente mas com valor é nota de verdade (decisão de 30/11/2026: descartá-las tirava 133.200 da receita do ano).
+        if cliente is None and valor_pago is None and valor_venda is None:
             continue
         data = data_venda(_cru(linha, "data de venda"), ano)
         notas.append({
@@ -106,8 +109,8 @@ def ler_aba_nfs(linhas: list[list], ano: int, mes: int) -> list[dict]:
             "cliente": cliente,
             "categoria": categoria(_cru(linha, "categoria")),
             "produto": produto(_cru(linha, "produto")),
-            "valor_pago": valor_monetario(_cru(linha, "valor pago")),
-            "valor_venda": valor_monetario(_cru(linha, "valor da venda")),
+            "valor_pago": valor_pago,
+            "valor_venda": valor_venda,
             "data_venda": data.isoformat() if data else None,
             "data_referencia": (data or date(ano, mes, 1)).isoformat(),
             "forma_pagamento": forma_pagamento(_cru(linha, "forma de pagto")),

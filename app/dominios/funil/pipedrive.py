@@ -1,7 +1,7 @@
 """Métricas do Pipedrive nos funis LinkedIn, Instagram e SDR. Regras: docs/plans/pipedrive-fonte-de-dados.md."""
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from typing import Callable
 
@@ -31,10 +31,21 @@ class Fato:
     data: str  # AAAA-MM-DD no fuso de SP
 
 
+ORIGENS = ("linkedin", "instagram", "indicacao")
+
+
+@dataclass(frozen=True)
+class FatoOrigem:
+    etapa: str  # abordados | respondidos | inscritos
+    origem: str  # linkedin | instagram | indicacao
+    data: str  # AAAA-MM-DD no fuso de SP
+
+
 @dataclass(frozen=True)
 class DadosPipedrive:
     fatos: list[Fato]
     etiquetas_por_pessoa: dict[int, tuple[int, ...]]
+    fatos_origem: list[FatoOrigem] = field(default_factory=list)
 
 
 VAZIO = DadosPipedrive([], {})
@@ -100,6 +111,47 @@ def contar_entradas(entradas: list[dict], inicio: date, fim: date) -> list[Fato]
     return fatos
 
 
+def origens_das_etiquetas(etiquetas: tuple[int, ...]) -> list[str]:
+    """Origens do negócio pelas etiquetas PROSP_LINKEDIN, PROSP_INSTA e INDICAÇÃO, na ordem de ORIGENS."""
+    ids = {
+        "linkedin": settings.pipe_id_etiqueta_negocio_linkedin,
+        "instagram": settings.pipe_id_etiqueta_negocio_instagram,
+        "indicacao": settings.pipe_id_etiqueta_negocio_indicacao,
+    }
+    return [o for o in ORIGENS if ids[o] is not None and ids[o] in etiquetas]
+
+
+def contar_entradas_por_origem(entradas: list[dict], etiquetas_dos_negocios: dict[int, tuple[int, ...]], inicio: date, fim: date) -> list[FatoOrigem]:
+    """Abordados (cada negócio uma vez por origem), respondidos e inscritos por origem do negócio, na data em que entrou no estágio (SP). `entradas` vem do histórico gravado pelo WorkerPipedrive."""
+    abordagem = {
+        e
+        for e in (
+            settings.pipe_id_abordados_pipeline_principal,
+            settings.pipe_id_respondidos_pipeline_principal,
+            settings.pipe_id_abordados_pipeline_instagram,
+            settings.pipe_id_respondidos_pipeline_instagram,
+        )
+        if e is not None
+    }
+    respondido = {e for e in (settings.pipe_id_respondidos_pipeline_principal, settings.pipe_id_respondidos_pipeline_instagram) if e is not None}
+    inscrito = settings.pipe_id_inscrito_pipeline_principal
+    fatos: list[FatoOrigem] = []
+    abordados_vistos: set[tuple[int, str]] = set()
+    for e in sorted(entradas, key=lambda e: (e["entrou_em"], e["id_deal"])):
+        d = _data_sp(e["entrou_em"])
+        if not _no_periodo(d, inicio, fim):
+            continue
+        for origem in origens_das_etiquetas(etiquetas_dos_negocios.get(e["id_deal"], ())):
+            if e["id_estagio"] in abordagem and (e["id_deal"], origem) not in abordados_vistos:
+                abordados_vistos.add((e["id_deal"], origem))
+                fatos.append(FatoOrigem("abordados", origem, d))
+            if e["id_estagio"] in respondido:
+                fatos.append(FatoOrigem("respondidos", origem, d))
+            if e["id_estagio"] == inscrito:
+                fatos.append(FatoOrigem("inscritos", origem, d))
+    return fatos
+
+
 def contar_oportunidades_instagram(entradas: list[dict], etiquetas_dos_negocios: dict[int, tuple[int, ...]], inicio: date, fim: date) -> list[Fato]:
     """Números captados do Instagram: negócios que entraram no período (data em SP) na Oportunidade feita do pipeline principal e têm a etiqueta de negócio PROSP_INSTA. `entradas` vem do histórico do WorkerPipedrive."""
     estagio = settings.pipe_id_oportunidades_pipeline_principal
@@ -121,13 +173,14 @@ def _buscar(inicio: date, fim: date) -> DadosPipedrive:
     desde = datetime.combine(inicio, time.min, tzinfo=TZ_SP)
     ate = datetime.combine(fim + timedelta(days=1), time.min, tzinfo=TZ_SP)
     oportunidade = settings.pipe_id_oportunidades_pipeline_principal
-    estagios = sorted({*_estagios(), *([oportunidade] if oportunidade is not None else [])})
+    inscrito = settings.pipe_id_inscrito_pipeline_principal
+    estagios = sorted({*_estagios(), *([oportunidade] if oportunidade is not None else []), *([inscrito] if inscrito is not None else [])})
     criados, entradas = em_paralelo(
         lambda: api.negocios_criados_desde(desde),
         lambda: supabase.ler_entradas_estagio(estagios, desde, ate) if estagios else [],
     )
-    ids_oportunidade = [e["id_deal"] for e in entradas if e["id_estagio"] == oportunidade]
-    etiquetas_negocios = api.etiquetas_dos_negocios(ids_oportunidade) if ids_oportunidade else {}
+    ids_negocios = sorted({e["id_deal"] for e in entradas})
+    etiquetas_negocios = api.etiquetas_dos_negocios(ids_negocios) if ids_negocios else {}
     fatos = (
         contar(criados, inicio, fim)
         + contar_entradas(entradas, inicio, fim)
@@ -137,7 +190,7 @@ def _buscar(inicio: date, fim: date) -> DadosPipedrive:
     etiquetas = api.etiquetas_das_pessoas(
         [f.id_pessoa for f in fatos if f.id_pessoa is not None and f.metrica in METRICAS_POR_CANAL.get(f.canal, ())]
     )
-    return DadosPipedrive(fatos, etiquetas)
+    return DadosPipedrive(fatos, etiquetas, contar_entradas_por_origem(entradas, etiquetas_negocios, inicio, fim))
 
 
 def buscar_pipedrive(inicio: date, fim: date) -> DadosPipedrive:
@@ -190,3 +243,27 @@ def linhas_sdr(dados: DadosPipedrive, id_dash_por_dono: dict[int, int]) -> list[
             linha = linhas.setdefault((f.data, id_user), {"id_user": id_user, "data": f.data, **{m: 0 for m in METRICAS_SDR}})
             linha[f.metrica] += 1
     return [linhas[k] for k in sorted(linhas)]
+
+
+ETAPAS_FUNIL_SDR = ("numeros_captados", "indicacoes", "oportunidades", "abordados", "respondidos", "inscritos")
+
+
+def funis_por_origem(dados: DadosPipedrive, inicio: date) -> dict[str, dict[str, int]]:
+    """Funil SDR por origem (etiqueta do negócio), só dias a partir de `inicio`. Oportunidades = números captados
+    (LinkedIn/Instagram, as regras das páginas de canal) + indicações (Indicação). Geral = soma simples das 3 origens."""
+    funis = {o: {e: 0 for e in ETAPAS_FUNIL_SDR} for o in ORIGENS}
+    desde = inicio.isoformat()
+    for f in dados.fatos:
+        if f.data < desde:
+            continue
+        if f.metrica == "numeros_captados" and f.canal in ("linkedin", "instagram"):
+            funis[f.canal]["numeros_captados"] += 1
+        elif f.metrica == "indicacoes":
+            funis["indicacao"]["indicacoes"] += 1
+    for fo in dados.fatos_origem:
+        if fo.data >= desde:
+            funis[fo.origem][fo.etapa] += 1
+    for funil in funis.values():
+        funil["oportunidades"] = funil["numeros_captados"] + funil["indicacoes"]
+    geral = {e: sum(funil[e] for funil in funis.values()) for e in ETAPAS_FUNIL_SDR}
+    return {"geral": geral, **funis}

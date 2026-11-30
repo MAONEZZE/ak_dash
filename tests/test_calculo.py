@@ -70,14 +70,14 @@ def test_meta_de_um_colega_nao_vaza_pra_quem_nao_tem_a_dele():
 
 def test_duas_pessoas_do_mesmo_cargo_podem_ter_metas_diferentes():
     # O ponto da mudança pra dash.user_metas: dois SDRs, metas diferentes no
-    # mesmo mês. Com meta por cargo os dois seriam cobrados pelos mesmos 440.
+    # mesmo mês. Com meta por cargo os dois seriam cobrados pelos mesmos 400.
     a = _pessoa("2", "A", "sdr", "a@x.com")
     b = _pessoa("4", "B", "sdr", "b@x.com")
     totais = _totais(
         realizado={(2, "ligacoes_efetuadas"): 500, (4, "ligacoes_efetuadas"): 500},
         dias_com_lancamento={(2, "ligacoes_efetuadas"): 8, (4, "ligacoes_efetuadas"): 8},
     )
-    # Diárias × 22 dias úteis de set/2026: A cobra 440, B cobra 660.
+    # Diárias × 20 dias úteis de set/2026: A cobra 400, B cobra 600.
     metas = Metas({
         (2, "sdr", "ligacoes_efetuadas"): 20,
         (4, "sdr", "ligacoes_efetuadas"): 30,
@@ -90,8 +90,8 @@ def test_duas_pessoas_do_mesmo_cargo_podem_ter_metas_diferentes():
     por_email = {p["email"]: p for p in resposta.corpo["pessoas"]}
     meta_a = next(m for m in por_email["a@x.com"]["metricas"] if m["metrica"] == "ligacoes_efetuadas")
     meta_b = next(m for m in por_email["b@x.com"]["metricas"] if m["metrica"] == "ligacoes_efetuadas")
-    assert meta_a["meta_periodo"] == 440
-    assert meta_b["meta_periodo"] == 660
+    assert meta_a["meta_periodo"] == 400
+    assert meta_b["meta_periodo"] == 600
     # Mesmo realizado, status diferente — é a meta de cada um que decide.
     assert meta_a["status"] == "atingido"
     assert meta_b["status"] == "abaixo_da_meta"
@@ -100,7 +100,7 @@ def test_duas_pessoas_do_mesmo_cargo_podem_ter_metas_diferentes():
 def test_zero_dias_com_lancamento_e_sem_preenchimento_mesmo_com_meta():
     pessoa = _pessoa("9", "Nathan", "sdr", "nathan@x.com")
     totais = _totais(realizado={}, dias_com_lancamento={})
-    # Meta cadastrada é DIÁRIA: 20/dia × 22 dias úteis de set/2026 = 440 no mês.
+    # Meta cadastrada é DIÁRIA: 20/dia × 20 dias úteis de set/2026 = 400 no mês.
     metas = Metas({(9, "sdr", "ligacoes_efetuadas"): 20})
 
     resposta = montar_resposta_comercial(
@@ -117,7 +117,7 @@ def test_status_atingido_e_abaixo_da_meta():
         realizado={(9, "ligacoes_efetuadas"): 500, (9, "ligacoes_realizadas"): 10},
         dias_com_lancamento={(9, "ligacoes_efetuadas"): 8, (9, "ligacoes_realizadas"): 8},
     )
-    # Diárias: numero 20/dia (440 no mês, realizado 500 -> atingido) e
+    # Diárias: numero 20/dia (400 no mês, realizado 500 -> atingido) e
     # ligações realizadas 5/dia (110 no mês, realizado 10 -> abaixo).
     metas = Metas({
         (9, "sdr", "ligacoes_efetuadas"): 20,
@@ -251,12 +251,12 @@ def test_colunas_do_closer_ganham_ligacoes_agendadas_e_inscricoes():
 
 
 def test_dias_uteis_do_mes_parcial():
-    # Setembro/2026: dia 1 é terça. Até 14/09 (segunda) são 10 dias úteis; o mês inteiro tem 22.
+    # Setembro/2026: dia 1 é terça. Até 14/09 (segunda) são 10 dias úteis; o mês inteiro tem 20.
     resposta = montar_resposta_comercial(
         periodo=_periodo_mes(), cargo="sdr", pessoas_cargo=[], totais=_totais({}, {}),
         metas=Metas({}), emails_filtro=None, hoje=date(2026, 9, 14),
     )
-    assert resposta.corpo["dias_uteis"] == {"decorridos": 10, "total": 22}
+    assert resposta.corpo["dias_uteis"] == {"decorridos": 10, "total": 20}
 
 
 def test_dias_uteis_de_mes_passado_decorridos_igual_total():
@@ -264,7 +264,7 @@ def test_dias_uteis_de_mes_passado_decorridos_igual_total():
         periodo=_periodo_mes(), cargo="closer", pessoas_cargo=[], totais=_totais({}, {}),
         metas=Metas({}), emails_filtro=None, hoje=date(2026, 10, 2),
     )
-    assert resposta.corpo["dias_uteis"] == {"decorridos": 22, "total": 22}
+    assert resposta.corpo["dias_uteis"] == {"decorridos": 20, "total": 20}
 
 
 def test_dias_uteis_de_mes_futuro_decorridos_zero():
@@ -272,25 +272,25 @@ def test_dias_uteis_de_mes_futuro_decorridos_zero():
         periodo=_periodo_mes(), cargo="sdr", pessoas_cargo=[], totais=_totais({}, {}),
         metas=Metas({}), emails_filtro=None, hoje=date(2026, 8, 20),
     )
-    assert resposta.corpo["dias_uteis"] == {"decorridos": 0, "total": 22}
+    assert resposta.corpo["dias_uteis"] == {"decorridos": 0, "total": 20}
 
 
-def test_dias_uteis_do_mes_sao_22_com_decorridos_limitados():
-    # Dezembro/2026 tem 23 dias úteis reais, mas a regra da planilha fixa o mês em 22.
+def test_dias_uteis_do_mes_sao_dias_mes_com_decorridos_limitados():
+    # Dezembro/2026 tem 23 dias úteis reais, mas a regra da planilha fixa o mês em 20.
     resposta = montar_resposta_comercial(
         periodo=Periodo("mes", date(2026, 12, 1), date(2026, 12, 31)), cargo="sdr",
         pessoas_cargo=[], totais=_totais({}, {}), metas=Metas({}), emails_filtro=None,
         hoje=date(2026, 12, 31),
     )
-    assert resposta.corpo["dias_uteis"] == {"decorridos": 22, "total": 22}
+    assert resposta.corpo["dias_uteis"] == {"decorridos": 20, "total": 20}
 
-    # Fevereiro/2026: 20 dias úteis reais até 27/02 (sexta); o total continua 22 pela regra da planilha.
+    # Fevereiro/2026: 20 dias úteis reais até 27/02 (sexta); o total continua 20 pela regra da planilha.
     resposta = montar_resposta_comercial(
         periodo=Periodo("mes", date(2026, 2, 1), date(2026, 2, 28)), cargo="sdr",
         pessoas_cargo=[], totais=_totais({}, {}), metas=Metas({}), emails_filtro=None,
         hoje=date(2026, 2, 27),
     )
-    assert resposta.corpo["dias_uteis"] == {"decorridos": 20, "total": 22}
+    assert resposta.corpo["dias_uteis"] == {"decorridos": 20, "total": 20}
 
 
 def test_pontuacao_da_comercial_usa_os_pesos_do_cargo():
@@ -333,12 +333,12 @@ def test_metrica_da_pessoa_traz_os_indicadores_da_aba_dashboard():
     por_metrica = {m["metrica"]: m for m in resposta.corpo["pessoas"][0]["metricas"]}
 
     inscricoes = por_metrica["inscricoes_realizadas"]
-    assert inscricoes["meta_periodo"] == 88
-    assert inscricoes["pct_atingimento"] == 34.1
-    assert inscricoes["falta_folga"] == {"tipo": "falta", "valor": 58}
+    assert inscricoes["meta_periodo"] == 80
+    assert inscricoes["pct_atingimento"] == 37.5
+    assert inscricoes["falta_folga"] == {"tipo": "falta", "valor": 50}
     assert inscricoes["horas_restantes"] is None
-    assert inscricoes["media_necessaria"] == {"valor": 4.8, "unidade": "dia", "situacao": "pendente"}
-    assert inscricoes["previsao"] == 66.0
+    assert inscricoes["media_necessaria"] == {"valor": 5.0, "unidade": "dia", "situacao": "pendente"}
+    assert inscricoes["previsao"] == 60.0
 
     ligacoes = por_metrica["ligacoes_efetuadas"]
     assert ligacoes["pct_atingimento"] is None
@@ -367,13 +367,13 @@ def test_metricas_time_soma_realizado_de_todos_e_meta_de_quem_tem():
     assert time_inscricoes == {
         "metrica": "inscricoes_realizadas",
         "nome_exibicao": nome_exibicao("inscricoes_realizadas", "sdr"),
-        "meta_periodo": 88,
+        "meta_periodo": 80,
         "realizado": 40,
-        "pct_atingimento": 45.5,
-        "falta_folga": {"tipo": "falta", "valor": 48},
+        "pct_atingimento": 50.0,
+        "falta_folga": {"tipo": "falta", "valor": 40},
         "horas_restantes": None,
         "media_necessaria": {"valor": 4.0, "unidade": "dia", "situacao": "pendente"},
-        "previsao": 88.0,
+        "previsao": 80.0,
     }
 
     resposta_filtrada = montar_resposta_comercial(
@@ -385,4 +385,4 @@ def test_metricas_time_soma_realizado_de_todos_e_meta_de_quem_tem():
     )
     # Com o filtro, o time é só a Nathan: o realizado da Bia não entra.
     assert filtrado["realizado"] == 30
-    assert filtrado["meta_periodo"] == 88
+    assert filtrado["meta_periodo"] == 80

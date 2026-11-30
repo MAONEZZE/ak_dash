@@ -24,7 +24,7 @@ def test_montar_resposta_pagina_seller_soma_numeros_captados_do_banco_no_mes_e_h
     assert seller.montar_resposta_pagina_seller(periodo, sellers, linhas, metas, hoje) == {
         "periodo": {"granularidade": "mes", "inicio": "2026-11-01", "fim": "2026-11-30"},
         "sellers": [
-            {"id_user": "4", "nome": "Duda", "imagem_url": None, "numeros_captados": 8, "numeros_captados_hoje": 8, "meta": None},
-            {"id_user": "13", "nome": "Lucas", "imagem_url": "l.png", "numeros_captados": 17, "numeros_captados_hoje": 6, "meta": 462},
+            {"id_user": "4", "nome": "Duda", "imagem_url": None, "numeros_captados": 8, "numeros_captados_hoje": 8, "meta": 250},
+            {"id_user": "13", "nome": "Lucas", "imagem_url": "l.png", "numeros_captados": 17, "numeros_captados_hoje": 6, "meta": 250},
         ],
     }

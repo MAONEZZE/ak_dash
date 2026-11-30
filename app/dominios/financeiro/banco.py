@@ -19,7 +19,7 @@ def buscar_notas(inicio: date, fim: date) -> list[dict]:
             "categoria": r.get("categoria"),
             "produto": r.get("produto"),
             "valor_pago": r.get("valor_pago") or 0,
-            "valor_venda": r.get("valor_venda") or 0,
+            "valor_venda": r.get("valor_venda"),
             "forma_pagamento": r["forma_pagamento"],
             "canal": r.get("canal"),
         }
