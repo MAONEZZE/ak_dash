@@ -243,3 +243,27 @@ def linhas_sdr(dados: DadosPipedrive, id_dash_por_dono: dict[int, int]) -> list[
             linha = linhas.setdefault((f.data, id_user), {"id_user": id_user, "data": f.data, **{m: 0 for m in METRICAS_SDR}})
             linha[f.metrica] += 1
     return [linhas[k] for k in sorted(linhas)]
+
+
+ETAPAS_FUNIL_SDR = ("numeros_captados", "indicacoes", "oportunidades", "abordados", "respondidos", "inscritos")
+
+
+def funis_por_origem(dados: DadosPipedrive, inicio: date) -> dict[str, dict[str, int]]:
+    """Funil SDR por origem (etiqueta do negócio), só dias a partir de `inicio`. Oportunidades = números captados
+    (LinkedIn/Instagram, as regras das páginas de canal) + indicações (Indicação). Geral = soma simples das 3 origens."""
+    funis = {o: {e: 0 for e in ETAPAS_FUNIL_SDR} for o in ORIGENS}
+    desde = inicio.isoformat()
+    for f in dados.fatos:
+        if f.data < desde:
+            continue
+        if f.metrica == "numeros_captados" and f.canal in ("linkedin", "instagram"):
+            funis[f.canal]["numeros_captados"] += 1
+        elif f.metrica == "indicacoes":
+            funis["indicacao"]["indicacoes"] += 1
+    for fo in dados.fatos_origem:
+        if fo.data >= desde:
+            funis[fo.origem][fo.etapa] += 1
+    for funil in funis.values():
+        funil["oportunidades"] = funil["numeros_captados"] + funil["indicacoes"]
+    geral = {e: sum(funil[e] for funil in funis.values()) for e in ETAPAS_FUNIL_SDR}
+    return {"geral": geral, **funis}
