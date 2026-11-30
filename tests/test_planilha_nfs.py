@@ -67,6 +67,8 @@ def test_ler_aba_nfs_monta_notas_pelo_nome_da_coluna():
         ["Emitida", "Ana ", "venda nova", "Aceleracao", "R$ 5.000,00", 30000, 46335, "Cartão de crédito", "LinkedIn", " Jacob"],
         [None, None, None, None, None, None, None, None, None, None],
         ["", "Bruno", "", "Sprint", 1000, None, "abril", "PIX"],
+        ["Emitida", "", "upsell", "", "R$ 15.000,00", None, None, "PIX", "", "Thalyson"],
+        ["Emitida", "", "", "", None, None, None, None, None, "Jacob"],
     ]
 
     notas = planilha_nfs.ler_aba_nfs(linhas, 2026, 11)
@@ -74,6 +76,8 @@ def test_ler_aba_nfs_monta_notas_pelo_nome_da_coluna():
     assert notas == [
         {"chave": "2026-11:2", "mes": "2026-11-01", "linha": 2, "cliente": "Ana", "categoria": "venda nova", "produto": "Aceleração", "valor_pago": 5000.0, "valor_venda": 30000.0, "data_venda": "2026-11-09", "data_referencia": "2026-11-09", "forma_pagamento": "Cartão", "canal": "LinkedIn", "vendedor": "Jacob", "status": "Emitida"},
         {"chave": "2026-11:4", "mes": "2026-11-01", "linha": 4, "cliente": "Bruno", "categoria": None, "produto": "Sprint", "valor_pago": 1000.0, "valor_venda": None, "data_venda": None, "data_referencia": "2026-11-01", "forma_pagamento": "PIX", "canal": None, "vendedor": None, "status": None},
+        # sem Cliente mas com valor: entra; sem Cliente e sem valor (linha 6): fica de fora
+        {"chave": "2026-11:5", "mes": "2026-11-01", "linha": 5, "cliente": None, "categoria": "upsell", "produto": None, "valor_pago": 15000.0, "valor_venda": None, "data_venda": None, "data_referencia": "2026-11-01", "forma_pagamento": "PIX", "canal": None, "vendedor": "Thalyson", "status": "Emitida"},
     ]
 
 

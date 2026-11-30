@@ -47,7 +47,7 @@ def test_buscar_notas_devolve_notas_no_formato_do_contrato(monkeypatch):
             "categoria": "venda nova",
             "produto": "Aceleração",
             "valor_pago": 5000,
-            "valor_venda": 0,
+            "valor_venda": None,
             "forma_pagamento": "PIX",
             "canal": None,
         }

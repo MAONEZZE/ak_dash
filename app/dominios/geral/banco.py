@@ -75,15 +75,17 @@ def _linha_vazia() -> dict[str, float | None]:
 def buscar_faturamento(inicio: date, fim: date, ids_pessoas: list[int]) -> Faturamento:
     notas = supabase.ler_notas_financeiro_do_periodo(inicio, fim)
 
-    ini, f = inicio.isoformat(), fim.isoformat()
+    f = fim.isoformat()
     mes_ini = inicio.replace(day=1).isoformat()
-    empresa: dict[str, float | None] = {**_linha_vazia(), "faturamento": 0.0, "liquidado": 0.0}
+    empresa: dict[str, float | None] = {**_linha_vazia(), "faturamento": None, "liquidado": 0.0}
     por_pessoa: dict[int, dict[str, float | None]] = {}
 
+    # Faturamento e liquidado pelo mês da aba. Faturamento fica None quando nenhuma nota
+    # tem Valor da venda (abas de jul–out/2026 não têm a coluna).
     for n in notas:
-        if ini <= n["data_referencia"][:10] <= f:
-            empresa["faturamento"] += n.get("valor_venda") or 0
         if mes_ini <= n["mes"][:10] <= f:
+            if n.get("valor_venda") is not None:
+                empresa["faturamento"] = (empresa["faturamento"] or 0) + n["valor_venda"]
             pago = n.get("valor_pago") or 0
             empresa["liquidado"] += pago
             if n.get("id_vendedor") is not None:
