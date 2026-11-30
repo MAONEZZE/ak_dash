@@ -17,7 +17,7 @@ from app import workers
 from app.auth import exigir_usuario
 from app.dominios.funil import evento as funil_evento_mod
 from app.dominios.funil import pipedrive as funil_pipedrive_mod
-from app.dominios.funil.pipedrive import DadosPipedrive, Fato
+from app.dominios.funil.pipedrive import DadosPipedrive, Fato, FatoOrigem
 from app.dominios.geral import rotas as geral_rotas_mod
 from app.fontes import banco as fontes_banco_mod
 from app.fontes import pipedrive as fonte_pipedrive_mod
@@ -460,19 +460,22 @@ def test_funil_sdr_200_com_sdrs_e_metricas_do_dashboard(monkeypatch):
                 Fato("abordagens", "linkedin", 25564860, 507, "2026-11-03"),
             ],
             {501: (55,)},
+            [FatoOrigem("abordados", "linkedin", "2026-11-03"), FatoOrigem("inscritos", "indicacao", "2026-11-06")],
         ),
     )
     monkeypatch.setenv("PIPE_ID_ETIQUETA_PESSOA_LINKEDIN_JACOB", "55")
     resposta = client.get("/funil-sdr", params={"granularidade": "mes", "periodo": "2026-11"})
     assert resposta.status_code == 200
     corpo = resposta.json()
-    assert set(corpo) == {"periodo", "dias_uteis", "avisos", "metricas_time", "funil", "sdrs", "evento"}
+    assert set(corpo) == {"periodo", "dias_uteis", "avisos", "metricas_time", "funis", "sdrs", "evento"}
     assert corpo["evento"] is None  # sem Confraria agendada
-    # Oportunidades = números captados LinkedIn do Pipedrive (1 na conta + 1 sem conta) + Instagram do Pipedrive (1, sem perfil → sem_conta)
-    # + indicações do SDR (1).
-    assert corpo["funil"] == {
-        "numeros_captados": 3, "indicacoes": 1, "oportunidades": 4, "abordados": 2, "respondidos": 1, "inscritos": 3,
+    # Geral = soma das 3 origens. Oportunidades = números captados LinkedIn (2) + Instagram (1) do Pipedrive + indicações (1).
+    assert corpo["funis"]["geral"] == {
+        "numeros_captados": 3, "indicacoes": 1, "oportunidades": 4, "abordados": 1, "respondidos": 0, "inscritos": 1,
     }
+    assert corpo["funis"]["linkedin"]["oportunidades"] == 2
+    assert corpo["funis"]["instagram"]["oportunidades"] == 1
+    assert corpo["funis"]["indicacao"]["inscritos"] == 1
     assert [(s["nome"], s["metricas"]["abordagens"], s["metricas"]["respondidos"], s["metricas"]["indicacoes"], s["metricas"]["inscricoes_realizadas"]) for s in corpo["sdrs"]] == [
         ("Nathan", 0, 0, 0, 3),
         ("Juca", 2, 1, 1, 0),

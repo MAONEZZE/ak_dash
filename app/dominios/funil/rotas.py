@@ -178,14 +178,13 @@ def get_funil_sdr(
     ttl = settings.cache_ttl_metricas_segundos
 
     # Tudo que não depende de outra consulta vai ao mesmo tempo.
-    linhas, metas, pessoas, dados_pipedrive, contas_canais, (dados_evento, almocos_pagos) = em_paralelo(
+    linhas, metas, pessoas, dados_pipedrive, (dados_evento, almocos_pagos) = em_paralelo(
         lambda: obter_ou_calcular(
             f"funil-sdr:{p.inicio}:{p.fim}", ttl, lambda: sdr.buscar_metricas_funil_sdr(_inicio_serie(p), p.fim)
         ),
         lambda: obter_ou_calcular("metas-funil-sdr", ttl, sdr.buscar_metas_funil_sdr),
         lambda: obter_ou_calcular("pessoas:ativas", settings.cache_ttl_pessoas_segundos, listar_ativas),
         lambda: _pipedrive(p),
-        lambda: em_paralelo(*(lambda canal=canal: _contas_do_canal(canal, p) for canal in CANAIS)),
         lambda: _evento_e_almocos(evento, ttl),
     )
     sdrs = sorted(
@@ -205,10 +204,6 @@ def get_funil_sdr(
     }
     sem_metricas_pipedrive = [{k: v for k, v in l.items() if k not in pipedrive.METRICAS_SDR} for l in linhas]
     linhas = sem_metricas_pipedrive + pipedrive.linhas_sdr(dados_pipedrive, id_dash_por_dono)
-    numeros_captados = sum(
-        sum(c.metricas["numeros_captados"] for c in contas) + sem_conta["numeros_captados"]
-        for contas, sem_conta in contas_canais
-    )
     corpo = sdr.montar_resposta(
         p,
         sdrs,
@@ -218,7 +213,6 @@ def get_funil_sdr(
         agora=datetime.now(TZ_SP),
         expediente_inicio=settings.expediente_inicio,
         expediente_fim=settings.expediente_fim,
-        numeros_captados=numeros_captados,
     )
     hoje = hoje_sp()
     precisa_inscritos_hoje = p.granularidade in ("dia", "semana") and dados_evento is not None and bool(dados_evento.data)
@@ -251,6 +245,7 @@ def get_funil_sdr(
             )
     return {
         **corpo,
+        "funis": pipedrive.funis_por_origem(dados_pipedrive, p.inicio),
         "evento": None
         if dados_evento is None
         else {

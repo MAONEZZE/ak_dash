@@ -53,7 +53,7 @@ def test_montar_resposta_soma_por_sdr_e_calcula_metricas_do_time():
     corpo = sdr.montar_resposta(
         periodo, sdrs, linhas, METAS,
         hoje=date(2026, 11, 16), agora=datetime(2026, 11, 16, 12, tzinfo=TZ_SP),
-        expediente_inicio=time(10), expediente_fim=time(19), numeros_captados=40,
+        expediente_inicio=time(10), expediente_fim=time(19),
     )
 
     assert [s["nome"] for s in corpo["sdrs"]] == ["Juca", "Jennifer"]
@@ -62,10 +62,6 @@ def test_montar_resposta_soma_por_sdr_e_calcula_metricas_do_time():
     }
     assert [d["data"] for d in corpo["sdrs"][0]["serie"]] == ["2026-11-03", "2026-11-05"]
     assert corpo["sdrs"][1]["metricas"]["respondidos"] == 34
-    # Funil do time: oportunidades = números captados (LinkedIn + Instagram) + indicações dos SDRs.
-    assert corpo["funil"] == {
-        "numeros_captados": 40, "indicacoes": 2, "oportunidades": 42, "abordados": 30, "respondidos": 42, "inscritos": 6,
-    }
     assert corpo["sdrs"][1]["id_user"] == "14"
 
     inscricoes, indicacoes, reunioes = corpo["metricas_time"]
@@ -88,12 +84,11 @@ def test_montar_resposta_linhas_antes_do_periodo_so_entram_na_serie():
     corpo = sdr.montar_resposta(
         periodo, [{"id": 11, "nome": "Juca", "imagem_url": None}], linhas, METAS,
         hoje=date(2026, 11, 16), agora=datetime(2026, 11, 16, 12, tzinfo=TZ_SP),
-        expediente_inicio=time(10), expediente_fim=time(19), numeros_captados=0,
+        expediente_inicio=time(10), expediente_fim=time(19),
     )
     (juca,) = corpo["sdrs"]
     assert [d["data"] for d in juca["serie"]] == ["2026-11-12", "2026-11-16"]
     assert juca["metricas"]["abordagens"] == 2
-    assert corpo["funil"]["inscritos"] == 1
     assert corpo["metricas_time"][2]["realizado"] == 1  # reuniões agendadas só do dia
 
 

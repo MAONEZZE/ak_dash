@@ -181,10 +181,9 @@ def montar_resposta(
     agora: datetime,
     expediente_inicio: time,
     expediente_fim: time,
-    numeros_captados: int,
 ) -> dict:
     """`sdrs`: users ativos com cargo sdr ({id, nome, imagem_url}), na ordem de id.
-    `numeros_captados`: soma dos funis LinkedIn + Instagram no período, topo do funil SDR."""
+    O funil por origem não sai daqui: vem de `pipedrive.funis_por_origem` na rota."""
     ids = [s["id"] for s in sdrs]
     somas = {i: {m: 0 for m in METRICAS} for i in ids}
     series: dict[int, list[dict]] = {i: [] for i in ids}
@@ -217,20 +216,10 @@ def montar_resposta(
             }
         )
 
-    funil = {
-        "numeros_captados": numeros_captados,
-        "indicacoes": total("indicacoes"),
-        "oportunidades": numeros_captados + total("indicacoes"),
-        "abordados": total("abordagens"),
-        "respondidos": total("respondidos"),
-        "inscritos": total("inscricoes_realizadas"),
-    }
-
     return {
         "periodo": {"granularidade": periodo.granularidade, "inicio": periodo.inicio.isoformat(), "fim": periodo.fim.isoformat()},
         "dias_uteis": dias_uteis,
         "metricas_time": metricas_time,
-        "funil": funil,
         "sdrs": [
             {
                 "id_user": str(s["id"]),
