@@ -6,6 +6,7 @@ rotas do FastAPI. Toda I/O de banco é substituída por `query()` monkeypatched.
 """
 from __future__ import annotations
 
+import dataclasses
 import threading
 from datetime import date
 
@@ -302,7 +303,12 @@ def test_funil_linkedin_numeros_captados_vem_do_pipedrive(monkeypatch):
     assert chamadas == [(date(2026, 11, 1), date(2026, 11, 30))]
 
 
-def test_funil_devolve_meta_de_numeros_captados_do_seller_no_periodo(monkeypatch):
+def test_funil_no_mes_inteiro_meta_de_numeros_captados_e_a_fixa_de_cada_canal(monkeypatch):
+    from app.dominios.funil import rotas as funil_rotas_mod
+
+    monkeypatch.setattr(
+        funil_rotas_mod, "settings", dataclasses.replace(funil_rotas_mod.settings, meta_num_captados_mes=250)
+    )
     monkeypatch.setattr(
         f"{__name__}._USERS",
         [*_USERS, {"id": 4, "nome": "Duda", "email": None, "imagem_url": None, "active": True}],
@@ -316,17 +322,18 @@ def test_funil_devolve_meta_de_numeros_captados_do_seller_no_periodo(monkeypatch
         lambda: [{"id_user": 4, "cargo": "seller", "metrica": "numeros_captados", "valor_diario": 4}],
     )
 
-    mes = cliente.get("/funil/linkedin", params={"granularidade": "mes", "periodo": "2026-11"}).json()
-    assert mes["meta_numeros_captados"] == 250  # mês inteiro: meta fixa do seller (META_NUM_CAPTADOS_MES)
-    assert "dashboard" not in mes
-
+    mes_linkedin = cliente.get("/funil/linkedin", params={"granularidade": "mes", "periodo": "2026-11"}).json()
+    mes_instagram = cliente.get("/funil/instagram", params={"granularidade": "mes", "periodo": "2026-11"}).json()
     semana = cliente.get("/funil/linkedin", params={"granularidade": "semana", "periodo": "2026-W46"}).json()
+    assert mes_linkedin["meta_numeros_captados"] == 250
+    assert mes_instagram["meta_numeros_captados"] == 250
     assert semana["meta_numeros_captados"] == 20  # 4 × 5
 
-
-def test_funil_sem_seller_ligado_nao_tem_meta(monkeypatch):
-    corpo = _client(monkeypatch).get("/funil/linkedin", params={"granularidade": "mes", "periodo": "2026-11"}).json()
-    assert corpo["meta_numeros_captados"] is None
+    monkeypatch.setattr(f"{__name__}._CONTAS", [{"id": 1, "nome": "Jacob", "id_seller": None}])
+    sem_seller_mes = cliente.get("/funil/linkedin", params={"granularidade": "mes", "periodo": "2026-11"}).json()
+    sem_seller_semana = cliente.get("/funil/linkedin", params={"granularidade": "semana", "periodo": "2026-W46"}).json()
+    assert sem_seller_mes["meta_numeros_captados"] == 250
+    assert sem_seller_semana["meta_numeros_captados"] is None
 
 
 def test_seller_200_com_numeros_captados_do_banco_e_meta_por_seller(monkeypatch):

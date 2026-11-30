@@ -23,7 +23,7 @@ from app.dominios.pessoas.banco import listar_ativas
 from app.fontes import supabase
 from app.fontes.banco import em_paralelo, iniciar_registro_de_falhas, tabelas_com_falha
 from app.metas import buscar_metas
-from app.periodo import TZ_SP, hoje_sp, resolver_periodo
+from app.periodo import TZ_SP, eh_mes_inteiro, hoje_sp, resolver_periodo
 from app.planilhas import COLUNAS_POR_TABELA, normalizar
 
 # Badge do ranking da /sdr: pendentes + aprovados + rejeitados (o velocímetro do Funil SDR segue só approved/pending).
@@ -124,10 +124,13 @@ def get_funil(
         lambda: obter_ou_calcular("metas", settings.cache_ttl_metricas_segundos, buscar_metas),
     )
 
-    # Meta de números captados do período: soma das metas dos sellers ativos ligados às contas do canal.
-    ids_seller = {c.id_seller for c in contas if c.id_seller is not None}
-    ids = [int(pessoa.id) for pessoa in pessoas if pessoa.cargo == "seller" and int(pessoa.id) in ids_seller]
-    meta = metas.somar(p.inicio, p.fim, ids, "seller", "numeros_captados") if ids else None
+    # Mês inteiro: META_NUM_CAPTADOS_MES em cada canal. Outros filtros: soma das diárias dos sellers do canal × dias.
+    if eh_mes_inteiro(p.inicio, p.fim):
+        meta = settings.meta_num_captados_mes  # fixa por canal, sem somar sellers
+    else:
+        ids_seller = {c.id_seller for c in contas if c.id_seller is not None}
+        ids = [int(pessoa.id) for pessoa in pessoas if pessoa.cargo == "seller" and int(pessoa.id) in ids_seller]
+        meta = metas.somar(p.inicio, p.fim, ids, "seller", "numeros_captados") if ids else None
 
     return {
         "periodo": {"granularidade": p.granularidade, "inicio": p.inicio.isoformat(), "fim": p.fim.isoformat()},
