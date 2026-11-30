@@ -104,6 +104,10 @@ class Settings:
     pipe_base_url_v1: str | None = field(
         default_factory=lambda: (os.getenv("PIPE_BASE_URL_V1") or "").rstrip("/") or None
     )
+    # Pipeline principal (akeel 2.0) inteiro — card Almoços Pagos busca nele todo pela etiqueta da imersão.
+    pipe_id_pipeline_principal: int | None = field(
+        default_factory=lambda: _int_env("PIPE_ID_PIPELINE_PRINCIPAL")
+    )
     pipe_id_pipeline_instagram: int | None = field(
         default_factory=lambda: _int_env("PIPE_ID_PIPELINE_INSTAGRAM")
     )

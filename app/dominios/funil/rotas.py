@@ -251,7 +251,7 @@ def get_funil_sdr(
             "aprovados": dados_evento.aprovados,
             "pendentes": dados_evento.pendentes,
             "rejeitados": dados_evento.rejeitados,
-            # Card Almoços Pagos: coluna Onboarding realizado do Pipedrive agora (ver `funil_evento.buscar_almocos_pagos`).
+            # Card Almoços Pagos: pipeline principal inteiro do Pipedrive pela etiqueta da imersão (ver `funil_evento.buscar_almocos_pagos`).
             "almocos_pagos": almocos_pagos,
             "capacidade": dados_evento.capacidade,
             # Meta do velocímetro no filtro atual (ver `sdr.meta_velocimetro_inscricoes`).
@@ -432,7 +432,7 @@ def get_funil_evento(
             "aprovados": dados.aprovados,
             "pendentes": dados.pendentes,
             "rejeitados": dados.rejeitados,
-            # Card Almoços pagos: coluna Onboarding realizado do Pipedrive agora (ver `funil_evento.buscar_almocos_pagos`).
+            # Card Almoços pagos: pipeline principal inteiro do Pipedrive pela etiqueta da imersão (ver `funil_evento.buscar_almocos_pagos`).
             "almocos_pagos": almocos_pagos,
         },
         "funil": funil,

@@ -74,6 +74,11 @@ def negocios_atuais_no_estagio(id_estagio: int) -> list[dict]:
     return [n for pagina in _paginas("/deals", {"stage_id": str(id_estagio)}) for n in pagina]
 
 
+def negocios_atuais_no_pipeline(id_pipeline: int) -> list[dict]:
+    """Negócios que estão hoje no pipeline, em qualquer estágio (abertos, ganhos e perdidos; não excluídos)."""
+    return [n for pagina in _paginas("/deals", {"pipeline_id": str(id_pipeline)}) for n in pagina]
+
+
 def negocios_ganhos_desde(inicio: datetime) -> list[dict]:
     """Negócios ganhos atualizados desde `inicio` (ganhar atualiza update_time, então todo ganho no período vem)."""
     return [

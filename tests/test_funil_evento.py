@@ -108,30 +108,28 @@ def test_buscar_pipedrive_evento_conta_inscritos_e_onboardings_com_a_etiqueta_e_
     assert ganhos_pedidos == [datetime(2026, 6, 5, tzinfo=TZ_SP)]
 
 
-def test_buscar_almocos_pagos_le_quem_esta_hoje_em_onboarding_realizado(monkeypatch):
+def test_buscar_almocos_pagos_le_o_pipeline_principal_inteiro(monkeypatch):
     monkeypatch.setattr(
         evento,
         "settings",
-        dataclasses.replace(
-            evento.settings,
-            pipe_id_onboarding_realizado_pipeline_principal=46,
-            pipe_id_campo_almoco="k",
-        ),
+        dataclasses.replace(evento.settings, pipe_id_pipeline_principal=3, pipe_id_campo_almoco="k"),
     )
-    monkeypatch.setattr(evento.api, "etiquetas_de_negocio", lambda: {130: "imersão_02/12"})
-    estagios_pedidos = []
+    monkeypatch.setattr(evento.api, "etiquetas_de_negocio", lambda: {130: "imersão_02/12", 131: "imersao_09/12"})
+    pipelines_pedidos = []
 
-    def no_estagio_atual(id_estagio):
-        estagios_pedidos.append(id_estagio)
+    def no_pipeline(id_pipeline):
+        pipelines_pedidos.append(id_pipeline)
         return [
-            {"label_ids": [130], "custom_fields": {"k": [198]}},
-            {"label_ids": [130], "custom_fields": {"k": [200]}},
+            {"stage_id": 7, "label_ids": [130], "custom_fields": {"k": [198]}},
+            {"stage_id": 46, "label_ids": [130], "custom_fields": {"k": [199]}},
+            {"stage_id": 46, "label_ids": [130], "custom_fields": {"k": [200]}},
+            {"stage_id": 46, "label_ids": [131], "custom_fields": {"k": [198]}},
         ]
 
-    monkeypatch.setattr(evento.api, "negocios_atuais_no_estagio", no_estagio_atual)
+    monkeypatch.setattr(evento.api, "negocios_atuais_no_pipeline", no_pipeline)
 
-    assert evento.buscar_almocos_pagos(date(2026, 12, 2)) == 1
-    assert estagios_pedidos == [46]
+    assert evento.buscar_almocos_pagos(date(2026, 12, 2)) == 2
+    assert pipelines_pedidos == [3]
 
 
 def test_pipedrive_fora_do_ar_zera_e_registra_falha(monkeypatch):
@@ -153,7 +151,7 @@ def test_almocos_pagos_com_pipedrive_fora_do_ar_zera_e_registra_falha(monkeypatc
         "settings",
         dataclasses.replace(
             evento.settings,
-            pipe_id_onboarding_realizado_pipeline_principal=46,
+            pipe_id_pipeline_principal=3,
             pipe_id_campo_almoco="k",
         ),
     )

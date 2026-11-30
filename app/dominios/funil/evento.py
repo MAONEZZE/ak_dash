@@ -47,11 +47,11 @@ def contar_pipedrive_evento(
     }
 
 
-def contar_almocos_pagos(ids_etiqueta: set[int], realizados: list[dict], chave_campo: str) -> int:
+def contar_almocos_pagos(ids_etiqueta: set[int], negocios: list[dict], chave_campo: str) -> int:
     """Negócios com etiqueta do evento e opção de almoço pago (198 ou 199) no campo `chave_campo`."""
     return sum(
         1
-        for n in realizados
+        for n in negocios
         if ids_etiqueta & set(n.get("label_ids") or [])
         and OPCOES_ALMOCO_PAGO & set((n.get("custom_fields") or {}).get(chave_campo) or [])
     )
@@ -74,20 +74,20 @@ def _buscar(data_evento: date) -> dict[str, int]:
 
 
 def _buscar_almocos(data_evento: date) -> int:
-    if settings.pipe_id_campo_almoco is None or settings.pipe_id_onboarding_realizado_pipeline_principal is None:
+    if settings.pipe_id_campo_almoco is None or settings.pipe_id_pipeline_principal is None:
         return 0
     ids = ids_etiquetas_do_evento(api.etiquetas_de_negocio(), data_evento)
     if not ids:
         return 0
     return contar_almocos_pagos(
         ids,
-        api.negocios_atuais_no_estagio(settings.pipe_id_onboarding_realizado_pipeline_principal),
+        api.negocios_atuais_no_pipeline(settings.pipe_id_pipeline_principal),
         settings.pipe_id_campo_almoco,
     )
 
 
 def buscar_almocos_pagos(data_evento: date) -> int:
-    """Almoços pagos do evento agora (card do Funil SDR)."""
+    """Almoços pagos do evento agora: pipeline principal inteiro, filtrado pela etiqueta da imersão."""
     return api.ou_vazio(lambda: _buscar_almocos(data_evento), 0, "Pipedrive indisponível — almoços pagos zerados")
 
 
