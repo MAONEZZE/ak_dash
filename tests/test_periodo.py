@@ -111,6 +111,20 @@ def test_dias_uteis_totais_mes_inteiro_usa_dias_mes_e_ano_inteiro_12_vezes(monke
     assert periodo.dias_uteis_totais(date(2026, 12, 1), date(2026, 12, 31)) == 21
 
 
+def test_eh_mes_inteiro_so_do_dia_1_ao_ultimo_dia_do_mesmo_mes():
+    from app import periodo
+
+    casos = [
+        ((date(2026, 11, 1), date(2026, 11, 30)), True),
+        ((date(2026, 2, 1), date(2026, 2, 28)), True),
+        ((date(2026, 11, 1), date(2026, 11, 29)), False),
+        ((date(2026, 11, 2), date(2026, 11, 30)), False),
+        ((date(2026, 11, 1), date(2026, 12, 31)), False),
+        ((date(2026, 1, 1), date(2026, 12, 31)), False),
+    ]
+    assert [periodo.eh_mes_inteiro(inicio, fim) for (inicio, fim), _ in casos] == [esperado for _, esperado in casos]
+
+
 def test_dias_uteis_meta_limita_decorridos_ao_total():
     dez_inicio, dez_fim = date(2026, 12, 1), date(2026, 12, 31)
     assert dias_uteis_meta(dez_inicio, dez_fim, date(2026, 12, 31)) == {"decorridos": 20, "total": 20}
