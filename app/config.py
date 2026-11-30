@@ -72,6 +72,8 @@ class Settings:
     expediente_fim: time = field(
         default_factory=lambda: time.fromisoformat(os.getenv("EXPEDIENTE_FIM", "19:00"))
     )
+    # Dias úteis fixos de um mês inteiro (ano inteiro = × 12) — app/periodo.py.
+    dias_mes: int = field(default_factory=lambda: int(os.getenv("DIAS_MES", "20")))
     google_service_account_json: str | None = field(
         default_factory=lambda: os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON") or None
     )
