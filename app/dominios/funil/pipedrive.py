@@ -1,7 +1,7 @@
 """Métricas do Pipedrive nos funis LinkedIn, Instagram e SDR. Regras: docs/plans/pipedrive-fonte-de-dados.md."""
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from typing import Callable
 
@@ -31,14 +31,6 @@ class Fato:
     data: str  # AAAA-MM-DD no fuso de SP
 
 
-@dataclass(frozen=True)
-class DadosPipedrive:
-    fatos: list[Fato]
-    etiquetas_por_pessoa: dict[int, tuple[int, ...]]
-
-
-VAZIO = DadosPipedrive([], {})
-
 ORIGENS = ("linkedin", "instagram", "indicacao")
 
 
@@ -47,6 +39,16 @@ class FatoOrigem:
     etapa: str  # abordados | respondidos | inscritos
     origem: str  # linkedin | instagram | indicacao
     data: str  # AAAA-MM-DD no fuso de SP
+
+
+@dataclass(frozen=True)
+class DadosPipedrive:
+    fatos: list[Fato]
+    etiquetas_por_pessoa: dict[int, tuple[int, ...]]
+    fatos_origem: list[FatoOrigem] = field(default_factory=list)
+
+
+VAZIO = DadosPipedrive([], {})
 
 
 def _data_sp(texto: str | None) -> str | None:
@@ -171,13 +173,14 @@ def _buscar(inicio: date, fim: date) -> DadosPipedrive:
     desde = datetime.combine(inicio, time.min, tzinfo=TZ_SP)
     ate = datetime.combine(fim + timedelta(days=1), time.min, tzinfo=TZ_SP)
     oportunidade = settings.pipe_id_oportunidades_pipeline_principal
-    estagios = sorted({*_estagios(), *([oportunidade] if oportunidade is not None else [])})
+    inscrito = settings.pipe_id_inscrito_pipeline_principal
+    estagios = sorted({*_estagios(), *([oportunidade] if oportunidade is not None else []), *([inscrito] if inscrito is not None else [])})
     criados, entradas = em_paralelo(
         lambda: api.negocios_criados_desde(desde),
         lambda: supabase.ler_entradas_estagio(estagios, desde, ate) if estagios else [],
     )
-    ids_oportunidade = [e["id_deal"] for e in entradas if e["id_estagio"] == oportunidade]
-    etiquetas_negocios = api.etiquetas_dos_negocios(ids_oportunidade) if ids_oportunidade else {}
+    ids_negocios = sorted({e["id_deal"] for e in entradas})
+    etiquetas_negocios = api.etiquetas_dos_negocios(ids_negocios) if ids_negocios else {}
     fatos = (
         contar(criados, inicio, fim)
         + contar_entradas(entradas, inicio, fim)
@@ -187,7 +190,7 @@ def _buscar(inicio: date, fim: date) -> DadosPipedrive:
     etiquetas = api.etiquetas_das_pessoas(
         [f.id_pessoa for f in fatos if f.id_pessoa is not None and f.metrica in METRICAS_POR_CANAL.get(f.canal, ())]
     )
-    return DadosPipedrive(fatos, etiquetas)
+    return DadosPipedrive(fatos, etiquetas, contar_entradas_por_origem(entradas, etiquetas_negocios, inicio, fim))
 
 
 def buscar_pipedrive(inicio: date, fim: date) -> DadosPipedrive:

@@ -136,7 +136,7 @@ def test_buscar_pipedrive_junta_criados_e_entradas_do_historico(monkeypatch):
 
     desde = datetime(2026, 11, 1, tzinfo=TZ_SP)
     assert criados == [desde]
-    assert entradas_pedidas == [([1, 11, 12, 21, 22], desde, datetime(2026, 12, 1, tzinfo=TZ_SP))]
+    assert entradas_pedidas == [([1, 11, 12, 21, 22, 31], desde, datetime(2026, 12, 1, tzinfo=TZ_SP))]
     # só os números captados precisam da etiqueta da pessoa
     assert pessoas_pedidas == [501]
     assert resultado == pipedrive.DadosPipedrive(
@@ -251,7 +251,7 @@ def test_buscar_pipedrive_le_a_oportunidade_feita_e_pede_etiquetas_dos_negocios_
 
     def etiquetas_negocios(ids):
         negocios_pedidos.extend(ids)
-        return {30: (127,)}
+        return {30: (127,), 40: (127,)}
 
     def etiquetas_pessoas(ids):
         pessoas_pedidas.extend(ids)
@@ -264,13 +264,14 @@ def test_buscar_pipedrive_le_a_oportunidade_feita_e_pede_etiquetas_dos_negocios_
 
     resultado = pipedrive.buscar_pipedrive(date(2026, 11, 1), date(2026, 11, 30))
 
-    assert estagios_pedidos == [1, 11, 12, 21, 22]
-    assert negocios_pedidos == [30]
+    assert estagios_pedidos == [1, 11, 12, 21, 22, 31]
+    assert negocios_pedidos == [30, 40]
     assert pessoas_pedidas == [901, 801]
     assert resultado.fatos == [
         Fato("abordagens", "instagram", 5, 901, "2026-11-11"),
         Fato("numeros_captados", "instagram", 5, 801, "2026-11-10"),
     ]
+    assert resultado.fatos_origem == [pipedrive.FatoOrigem("abordados", "instagram", "2026-11-11")]
 
 
 def test_entradas_por_origem_contam_pela_etiqueta_do_negocio():
