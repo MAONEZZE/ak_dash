@@ -733,8 +733,8 @@ def test_sdr_inscricoes_badge_e_meta_do_ranking_usam_o_mes_inteiro(monkeypatch):
     monkeypatch.setattr(rotas_funil_mod.sdr, "buscar_metricas_funil_sdr", metricas_falsas)
     chamadas_sed = []
 
-    def inscritos_falsos(id_evento, inicio, fim):
-        chamadas_sed.append((id_evento, inicio, fim))
+    def inscritos_falsos(id_evento, inicio, fim, status=("approved", "pending")):
+        chamadas_sed.append((id_evento, inicio, fim, status))
         return 12
 
     monkeypatch.setattr(rotas_funil_mod, "contar_inscritos_no_periodo", inscritos_falsos)
@@ -746,8 +746,56 @@ def test_sdr_inscricoes_badge_e_meta_do_ranking_usam_o_mes_inteiro(monkeypatch):
     assert corpo["sdrs"][0]["ranking_mes"]["inscricoes"] == 9
     assert corpo["sdrs"][0]["ranking_mes"]["meta"] == 4 * 21  # 21 dias seg–sex em novembro/2026
     assert corpo["inscritos_sed_mes"] == 12
-    assert chamadas_sed == [("e1", date(2026, 11, 1), date(2026, 11, 30))]
+    assert chamadas_sed == [("e1", date(2026, 11, 1), date(2026, 11, 30), ("approved", "pending", "rejected"))]
     assert (date(2026, 11, 1), date(2026, 11, 30)) in intervalos
+
+
+def test_sdr_ranking_segue_o_periodo_do_filtro(monkeypatch):
+    from app.dominios.funil import rotas as rotas_funil_mod
+
+    client = _client(monkeypatch)
+    monkeypatch.setattr(rotas_funil_mod, "hoje_sp", lambda: date(2026, 11, 25))
+
+    def query_pagina_sdr(tabela, filtros=None, *a, **kw):
+        if tabela == "events":
+            return [{"id": "e1", "title": "Imersão", "event_date": "2026-12-02T16:00:00+00:00", "capacity": 60}]
+        if tabela == "registrations" and "order" in (filtros or {}):
+            return [{"created_at": "2026-11-20T15:00:00+00:00"}]
+        if tabela == "registrations":
+            return []
+        return _fake_query(tabela, filtros, *a, **kw)
+
+    monkeypatch.setattr(fontes_banco_mod, "query", query_pagina_sdr)
+    monkeypatch.setattr(
+        fontes_supabase_mod, "ler_metas_do_cargo", lambda cargo: [{"id_user": 9, "metrica": "inscricoes_realizadas", "valor_diario": 4}]
+    )
+    zeros = {m: 0 for m in rotas_funil_mod.sdr.METRICAS}
+
+    def metricas_falsas(inicio, fim):
+        linhas = [
+            {**zeros, "id_user": 9, "data": "2026-11-03", "inscricoes_realizadas": 4},
+            {**zeros, "id_user": 9, "data": "2026-11-24", "inscricoes_realizadas": 5},
+            {**zeros, "id_user": 9, "data": "2026-11-25", "inscricoes_realizadas": 2},
+            {**zeros, "id_user": 9, "data": "2026-12-01", "inscricoes_realizadas": 3},
+        ]
+        return [l for l in linhas if inicio.isoformat() <= l["data"] <= fim.isoformat()]
+
+    monkeypatch.setattr(rotas_funil_mod.sdr, "buscar_metricas_funil_sdr", metricas_falsas)
+    chamadas_sed = []
+
+    def inscritos_falsos(id_evento, inicio, fim, status=("approved", "pending")):
+        chamadas_sed.append((id_evento, inicio, fim, status))
+        return 12
+
+    monkeypatch.setattr(rotas_funil_mod, "contar_inscritos_no_periodo", inscritos_falsos)
+    resposta = client.get("/sdr", params={"granularidade": "semana", "periodo": "2026-W48"})
+    assert resposta.status_code == 200
+    corpo = resposta.json()
+    assert corpo["janela_meta"] == {"inicio": "2026-11-23", "fim": "2026-11-29"}
+    assert corpo["mes_ranking"] == {"inicio": "2026-11-23", "fim": "2026-11-29"}
+    assert corpo["sdrs"][0]["ranking_mes"] == {"inscricoes": 7, "inscricoes_hoje": 2, "meta": 20}
+    assert corpo["inscritos_sed_mes"] == 12
+    assert chamadas_sed == [("e1", date(2026, 11, 23), date(2026, 11, 29), ("approved", "pending", "rejected"))]
 
 
 def test_sdr_meta_e_o_mes_inteiro_mesmo_com_evento_criado_no_meio_do_mes(monkeypatch):

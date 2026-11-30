@@ -26,6 +26,9 @@ from app.metas import buscar_metas
 from app.periodo import TZ_SP, hoje_sp, resolver_periodo
 from app.planilhas import COLUNAS_POR_TABELA, normalizar
 
+# Badge do ranking da /sdr: pendentes + aprovados + rejeitados (o velocímetro do Funil SDR segue só approved/pending).
+STATUS_BADGE_SDR = ("approved", "pending", "rejected")
+
 router = APIRouter(tags=["funil"])
 
 CANAIS = ("linkedin", "instagram")
@@ -325,30 +328,19 @@ def get_pagina_sdr(
         if dados_evento is None
         else {"id": dados_evento.id, "titulo": dados_evento.titulo, "data": dados_evento.data, "capacidade": dados_evento.capacidade}
     )
-    # Card "Ranking SDR" (mês do fim do filtro): inscrições da planilha (metricas_funil_sdr), meta e
-    # badge = inscritos do evento no SED, tudo do 1º ao último dia do mês (não depende da data do evento).
-    inicio_mes, fim_mes = sdr.mes_do_ranking(p)
+    # Card "Ranking SDR": inscrições da planilha (metricas_funil_sdr), meta e badge (inscritos do evento no SED) no período do filtro.
     hoje = hoje_sp()
-    janela_meta = (inicio_mes, fim_mes)
-    linhas_meta, inscritos_sed_mes = em_paralelo(
-        lambda: obter_ou_calcular(
-            f"pagina-sdr:linhas:{janela_meta[0]}:{janela_meta[1]}",
-            ttl,
-            lambda: sdr.buscar_metricas_funil_sdr(janela_meta[0], janela_meta[1]),
-        ),
-        lambda: None
-        if dados_evento is None
-        else obter_ou_calcular(
-            f"pagina-sdr:inscritos-sed:{dados_evento.id}:{janela_meta[0]}:{janela_meta[1]}",
-            ttl,
-            lambda: contar_inscritos_no_periodo(dados_evento.id, janela_meta[0], janela_meta[1]),
-        ),
+    janela_meta = (p.inicio, p.fim)
+    inscritos_sed_mes = None if dados_evento is None else obter_ou_calcular(
+        f"pagina-sdr:inscritos-sed:{dados_evento.id}:{p.inicio}:{p.fim}",
+        ttl,
+        lambda: contar_inscritos_no_periodo(dados_evento.id, p.inicio, p.fim, status=STATUS_BADGE_SDR),
     )
-    inscricoes_mes = sdr.inscricoes_do_mes(linhas_meta, [s["id"] for s in sdrs], hoje)
+    inscricoes_mes = sdr.inscricoes_do_mes(linhas, [s["id"] for s in sdrs], hoje)
     return {
         **sdr.montar_resposta_pagina_sdr(
             p, sdrs, linhas, linhas_janela, ligacoes, metas, evento_dict, dias, hoje=hoje,
-            mes_ranking=(inicio_mes, fim_mes),
+            mes_ranking=janela_meta,
             janela_meta=janela_meta,
             inscricoes_mes=inscricoes_mes,
             inscritos_sed_mes=inscritos_sed_mes,
