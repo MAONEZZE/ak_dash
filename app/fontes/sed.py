@@ -84,12 +84,14 @@ def ler_inscricoes_dos_eventos(ids: list[str]) -> list[dict]:
     )
 
 
-def ler_inscricoes_no_periodo(id_evento: str, de: datetime, ate: datetime) -> list[dict]:
+def ler_inscricoes_no_periodo(
+    id_evento: str, de: datetime, ate: datetime, status: tuple[str, ...] = ("approved", "pending")
+) -> list[dict]:
     return _query(
         "registrations",
         {
             "event_id": f"eq.{id_evento}",
-            "status": "in.(approved,pending)",
+            "status": "in.(" + ",".join(status) + ")",
             "and": f'(created_at.gte."{_instante_utc(de)}",created_at.lt."{_instante_utc(ate)}")',
         },
         "id",

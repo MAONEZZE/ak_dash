@@ -1,4 +1,5 @@
 import dataclasses
+import threading
 from datetime import datetime
 
 import httpx
@@ -107,8 +108,10 @@ def test_etiquetas_das_pessoas_em_lotes_de_100(monkeypatch):
     resultado = pipedrive.etiquetas_das_pessoas(list(range(1, 151)) + [7, 7])
 
     assert [c[0] for c in chamadas] == ["https://x.pipedrive.com/api/v2/persons"] * 2
-    assert chamadas[0][1]["ids"] == ",".join(str(i) for i in range(1, 101))
-    assert chamadas[1][1]["ids"] == ",".join(str(i) for i in range(101, 151))
+    # Lotes rodam em paralelo: a ordem das chamadas não é fixa.
+    assert sorted(c[1]["ids"] for c in chamadas) == sorted(
+        [",".join(str(i) for i in range(1, 101)), ",".join(str(i) for i in range(101, 151))]
+    )
     assert len(resultado) == 150
     assert resultado[1] == (10,)
     assert resultado[150] == (1500,)
@@ -136,8 +139,10 @@ def test_etiquetas_dos_negocios_em_lotes_de_100(monkeypatch):
     resultado = pipedrive.etiquetas_dos_negocios(list(range(1, 151)) + [7, 7])
 
     assert [c[0] for c in chamadas] == ["https://x.pipedrive.com/api/v2/deals"] * 2
-    assert chamadas[0][1]["ids"] == ",".join(str(i) for i in range(1, 101))
-    assert chamadas[1][1]["ids"] == ",".join(str(i) for i in range(101, 151))
+    # Lotes rodam em paralelo: a ordem das chamadas não é fixa.
+    assert sorted(c[1]["ids"] for c in chamadas) == sorted(
+        [",".join(str(i) for i in range(1, 101)), ",".join(str(i) for i in range(101, 151))]
+    )
     assert len(resultado) == 150
     assert resultado[1] == (10,)
     assert resultado[7] == ()
@@ -145,6 +150,37 @@ def test_etiquetas_dos_negocios_em_lotes_de_100(monkeypatch):
     chamadas.clear()
     assert pipedrive.etiquetas_dos_negocios([]) == {}
     assert chamadas == []
+
+
+def test_lotes_de_etiquetas_sao_pedidos_ao_mesmo_tempo(monkeypatch):
+    # Os 3 lotes só passam da barreira se estiverem esperando juntos; em sequência, a barreira estoura.
+    barreira = threading.Barrier(3, timeout=2)
+
+    def _get(url, params=None, headers=None, **kwargs):
+        barreira.wait()
+        ids = params["ids"].split(",")
+        return _resposta({"data": [{"id": int(i), "label_ids": [1]} for i in ids], "additional_data": {}})
+
+    monkeypatch.setattr(pipedrive.httpx, "get", _get)
+
+    assert len(pipedrive.etiquetas_das_pessoas(list(range(1, 251)))) == 250
+
+
+def test_lote_de_etiquetas_recusado_por_limite_espera_e_tenta_de_novo(monkeypatch):
+    monkeypatch.setattr(pipedrive, "ESPERA_429_SEGUNDOS", 0)
+    tentativas = []
+
+    def _get(url, params=None, headers=None, **kwargs):
+        tentativas.append(1)
+        if len(tentativas) == 1:
+            requisicao = httpx.Request("GET", url)
+            return httpx.Response(429, request=requisicao)
+        return _resposta({"data": [{"id": 5, "label_ids": [9]}], "additional_data": {}})
+
+    monkeypatch.setattr(pipedrive.httpx, "get", _get)
+
+    assert pipedrive.etiquetas_dos_negocios([5]) == {5: (9,)}
+    assert len(tentativas) == 2
 
 
 def test_etiquetas_de_negocio_le_as_opcoes_do_campo_label_na_v1(monkeypatch):

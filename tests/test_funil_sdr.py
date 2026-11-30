@@ -281,27 +281,13 @@ def test_inscricoes_do_mes_somam_a_planilha_por_sdr_e_separam_o_dia_de_hoje():
     assert sdr.inscricoes_do_mes(linhas, [11, 14], date(2026, 11, 25)) == {11: {"mes": 8, "hoje": 2}, 14: {"mes": 0, "hoje": 0}}
 
 
-def test_mes_do_ranking_e_o_mes_do_fim_do_filtro():
-    assert sdr.mes_do_ranking(resolver_periodo("dia", "2026-02-10")) == (date(2026, 2, 1), date(2026, 2, 28))
-    assert sdr.mes_do_ranking(resolver_periodo("mes", "2026-12")) == (date(2026, 12, 1), date(2026, 12, 31))
-
-
-def test_janela_da_meta_vai_do_inicio_do_evento_a_vespera_atravessando_o_mes():
-    mes = (date(2026, 11, 1), date(2026, 11, 30))
-    assert sdr.janela_da_meta(mes, date(2026, 12, 2), date(2026, 11, 20)) == (date(2026, 11, 20), date(2026, 12, 1))
-    assert sdr.janela_da_meta(mes, date(2026, 12, 2), None) == (date(2026, 11, 1), date(2026, 12, 1))
-    assert sdr.janela_da_meta(mes, None, None) == mes
-    assert sdr.janela_da_meta(mes, date(2026, 11, 26), date(2026, 11, 10)) == (date(2026, 11, 10), date(2026, 11, 25))
-    assert sdr.janela_da_meta(mes, date(2026, 11, 20), date(2026, 11, 20)) is None
-
-
 def test_ranking_do_mes_usa_inscricoes_da_planilha_e_meta_diaria_vezes_dias_uteis_da_janela():
     p = resolver_periodo("dia", "2026-11-25")
     sdrs = [{"id": 11, "nome": "Juca", "imagem_url": None}, {"id": 14, "nome": "Jennifer", "imagem_url": None}]
 
     corpo = sdr.montar_resposta_pagina_sdr(
         p, sdrs, [], [], {}, METAS, None, [], date(2026, 11, 25),
-        mes_ranking=sdr.mes_do_ranking(p),
+        mes_ranking=(date(2026, 11, 1), date(2026, 11, 30)),
         janela_meta=(date(2026, 11, 1), date(2026, 11, 25)),
         inscricoes_mes={11: {"mes": 10, "hoje": 2}},
         inscritos_sed_mes=120,
@@ -317,7 +303,7 @@ def test_ranking_do_mes_usa_inscricoes_da_planilha_e_meta_diaria_vezes_dias_utei
 
     sem_janela = sdr.montar_resposta_pagina_sdr(
         p, sdrs, [], [], {}, METAS, None, [], date(2026, 11, 25),
-        mes_ranking=sdr.mes_do_ranking(p),
+        mes_ranking=(date(2026, 11, 1), date(2026, 11, 30)),
         janela_meta=None,
     )
     assert sem_janela["janela_meta"] is None

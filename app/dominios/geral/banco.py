@@ -170,15 +170,18 @@ def buscar_evento(id_evento: str) -> EventoInscricoes | None:
     return eventos[0] if eventos else None
 
 
-def contar_inscritos_no_periodo(id_evento: str, inicio: date, fim: date) -> int:
-    """Inscrições `approved`/`pending` do evento feitas (`created_at`) de
-    `inicio` a `fim`, dias de São Paulo — velocímetro do Funil SDR, que segue o
+def contar_inscritos_no_periodo(
+    id_evento: str, inicio: date, fim: date, status: tuple[str, ...] = ("approved", "pending")
+) -> int:
+    """Inscrições com os `status` pedidos (padrão `approved`/`pending`, o velocímetro do Funil SDR)
+    do evento feitas (`created_at`) de `inicio` a `fim`, dias de São Paulo — segue o
     filtro de data. Quem chama valida o id: ele vai dentro do filtro do PostgREST."""
     return len(
         sed.ler_inscricoes_no_periodo(
             id_evento,
             datetime.combine(inicio, time.min, tzinfo=TZ_SP),
             datetime.combine(fim + timedelta(days=1), time.min, tzinfo=TZ_SP),
+            status=status,
         )
     )
 

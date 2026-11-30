@@ -26,6 +26,9 @@ from app.metas import buscar_metas
 from app.periodo import TZ_SP, hoje_sp, resolver_periodo
 from app.planilhas import COLUNAS_POR_TABELA, normalizar
 
+# Badge do ranking da /sdr: pendentes + aprovados + rejeitados (o velocímetro do Funil SDR segue só approved/pending).
+STATUS_BADGE_SDR = ("approved", "pending", "rejected")
+
 router = APIRouter(tags=["funil"])
 
 CANAIS = ("linkedin", "instagram")
@@ -85,6 +88,20 @@ def _buscar_evento_da_pagina(evento: str | None, ttl: int):
     if evento is None:
         return obter_ou_calcular("evento:proximo", ttl, lambda: buscar_proximo_evento(datetime.now(TZ_SP)))
     return obter_ou_calcular(f"evento:{evento}", ttl, lambda: buscar_evento(evento))
+
+
+def _evento_e_almocos(evento: str | None, ttl: int):
+    """Evento da página e, logo em seguida, os almoços pagos dele. Fica numa tarefa só do `em_paralelo` da página:
+    a busca do pipeline inteiro (~2,5 s frio) corre junto com as outras consultas em vez de depois delas."""
+    dados_evento = _buscar_evento_da_pagina(evento, ttl)
+    if dados_evento is None or not dados_evento.data:
+        return dados_evento, 0
+    almocos = obter_ou_calcular(
+        f"pipedrive:almocos:{dados_evento.id}",
+        ttl,
+        lambda: funil_evento.buscar_almocos_pagos(funil_evento.data_do_evento_sp(dados_evento.data)),
+    )
+    return dados_evento, almocos
 
 
 @router.get("/funil/{canal}")
@@ -158,7 +175,7 @@ def get_funil_sdr(
     ttl = settings.cache_ttl_metricas_segundos
 
     # Tudo que não depende de outra consulta vai ao mesmo tempo.
-    linhas, metas, pessoas, dados_pipedrive, contas_canais, dados_evento = em_paralelo(
+    linhas, metas, pessoas, dados_pipedrive, contas_canais, (dados_evento, almocos_pagos) = em_paralelo(
         lambda: obter_ou_calcular(
             f"funil-sdr:{p.inicio}:{p.fim}", ttl, lambda: sdr.buscar_metricas_funil_sdr(_inicio_serie(p), p.fim)
         ),
@@ -166,7 +183,7 @@ def get_funil_sdr(
         lambda: obter_ou_calcular("pessoas:ativas", settings.cache_ttl_pessoas_segundos, listar_ativas),
         lambda: _pipedrive(p),
         lambda: em_paralelo(*(lambda canal=canal: _contas_do_canal(canal, p) for canal in CANAIS)),
-        lambda: _buscar_evento_da_pagina(evento, ttl),
+        lambda: _evento_e_almocos(evento, ttl),
     )
     sdrs = sorted(
         (
@@ -202,7 +219,7 @@ def get_funil_sdr(
     )
     hoje = hoje_sp()
     precisa_inscritos_hoje = p.granularidade in ("dia", "semana") and dados_evento is not None and bool(dados_evento.data)
-    inscritos_periodo, inscritos_hoje, almocos_pagos = (0, 0, 0) if dados_evento is None else em_paralelo(
+    inscritos_periodo, inscritos_hoje = (0, 0) if dados_evento is None else em_paralelo(
         lambda: obter_ou_calcular(
             f"evento:{dados_evento.id}:inscritos:{p.inicio}:{p.fim}",
             ttl,
@@ -214,13 +231,6 @@ def get_funil_sdr(
             lambda: contar_inscritos_no_periodo(dados_evento.id, hoje, hoje),
         )
         if precisa_inscritos_hoje
-        else 0,
-        lambda: obter_ou_calcular(
-            f"pipedrive:almocos:{dados_evento.id}",
-            ttl,
-            lambda: funil_evento.buscar_almocos_pagos(funil_evento.data_do_evento_sp(dados_evento.data)),
-        )
-        if dados_evento.data
         else 0,
     )
     # Meta do velocímetro: dia e semana saem do que falta para a capacidade ÷ dias até o evento
@@ -318,34 +328,19 @@ def get_pagina_sdr(
         if dados_evento is None
         else {"id": dados_evento.id, "titulo": dados_evento.titulo, "data": dados_evento.data, "capacidade": dados_evento.capacidade}
     )
-    # Card "Ranking SDR" (mês do fim do filtro): inscrições da planilha (metricas_funil_sdr)
-    # e badge = inscritos do evento no SED, na janela da meta (início do evento → véspera).
-    inicio_mes, fim_mes = sdr.mes_do_ranking(p)
+    # Card "Ranking SDR": inscrições da planilha (metricas_funil_sdr), meta e badge (inscritos do evento no SED) no período do filtro.
     hoje = hoje_sp()
-    data_evento = funil_evento.data_do_evento_sp(dados_evento.data) if dados_evento is not None and dados_evento.data else None
-    criado_em = funil_evento.data_do_evento_sp(dados_evento.criado_em) if dados_evento is not None and dados_evento.criado_em else None
-    janela_meta = sdr.janela_da_meta((inicio_mes, fim_mes), data_evento, primeira or criado_em)
-    linhas_meta, inscritos_sed_mes = em_paralelo(
-        lambda: obter_ou_calcular(
-            f"pagina-sdr:linhas:{janela_meta[0]}:{janela_meta[1]}",
-            ttl,
-            lambda: sdr.buscar_metricas_funil_sdr(janela_meta[0], janela_meta[1]),
-        )
-        if janela_meta
-        else [],
-        lambda: None
-        if dados_evento is None or janela_meta is None
-        else obter_ou_calcular(
-            f"pagina-sdr:inscritos-sed:{dados_evento.id}:{janela_meta[0]}:{janela_meta[1]}",
-            ttl,
-            lambda: contar_inscritos_no_periodo(dados_evento.id, janela_meta[0], janela_meta[1]),
-        ),
+    janela_meta = (p.inicio, p.fim)
+    inscritos_sed_mes = None if dados_evento is None else obter_ou_calcular(
+        f"pagina-sdr:inscritos-sed:{dados_evento.id}:{p.inicio}:{p.fim}",
+        ttl,
+        lambda: contar_inscritos_no_periodo(dados_evento.id, p.inicio, p.fim, status=STATUS_BADGE_SDR),
     )
-    inscricoes_mes = sdr.inscricoes_do_mes(linhas_meta, [s["id"] for s in sdrs], hoje)
+    inscricoes_mes = sdr.inscricoes_do_mes(linhas, [s["id"] for s in sdrs], hoje)
     return {
         **sdr.montar_resposta_pagina_sdr(
             p, sdrs, linhas, linhas_janela, ligacoes, metas, evento_dict, dias, hoje=hoje,
-            mes_ranking=(inicio_mes, fim_mes),
+            mes_ranking=janela_meta,
             janela_meta=janela_meta,
             inscricoes_mes=inscricoes_mes,
             inscritos_sed_mes=inscritos_sed_mes,
