@@ -23,14 +23,15 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Iterable
 
+from app.config import settings
 from app.fontes import supabase
-from app.periodo import dias_uteis_totais
+from app.periodo import dias_uteis_totais, eh_mes_inteiro
 
 
 def dias_uteis_no_periodo(inicio: date, fim: date) -> int:
-    """Multiplicador da meta diária: mês inteiro = 22, ano inteiro = 264, resto = dias úteis reais.
+    """Multiplicador da meta diária: mês inteiro = DIAS_MES, ano inteiro = DIAS_MES × 12, resto = dias úteis reais.
 
-    Mês e ano seguem a regra da planilha (22 dias úteis por mês, sem olhar o
+    Mês e ano seguem a regra da planilha (DIAS_MES dias úteis por mês, sem olhar o
     calendário). Qualquer outro intervalo conta os dias úteis (seg-sex) de
     [inicio, fim]: uma semana dá 5; um sábado sozinho dá 0.
     """
@@ -52,8 +53,12 @@ class Metas:
     def por_usuario(self, inicio: date, fim: date, id_user: int, cargo: str, metrica: str) -> int | None:
         """Meta DAQUELA pessoa, naquele cargo, no intervalo: diária × dias úteis.
 
+        Exceção: números captados do seller no mês inteiro = META_NUM_CAPTADOS_MES (fixa, mesmo sem diária).
+
         `None` se a pessoa não tem meta cadastrada nessa métrica e cargo.
         """
+        if cargo == "seller" and metrica == "numeros_captados" and eh_mes_inteiro(inicio, fim):
+            return settings.meta_num_captados_mes
         diaria = self.diaria(id_user, cargo, metrica)
         if diaria is None:
             return None

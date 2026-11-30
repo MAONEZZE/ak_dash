@@ -6,8 +6,10 @@ pela planilha. A meta atual vale pra qualquer período (decisão do usuário,
 """
 from __future__ import annotations
 
+import dataclasses
 from datetime import date
 
+from app import metas as metas_mod
 from app.fontes import supabase
 from app.metas import Metas, buscar_metas
 
@@ -153,3 +155,23 @@ def test_somar_devolve_none_se_ninguem_do_grupo_tem_meta():
 def test_somar_grupo_vazio_e_zero():
     dia = date(2026, 9, 15)
     assert _metas_do_time().somar(dia, dia, [], "sdr", "reunioes_agendadas") == 0
+
+
+# --- números captados do seller: no mês inteiro é a meta mensal fixa
+
+
+def test_numeros_captados_do_seller_no_mes_inteiro_e_a_meta_mensal_fixa(monkeypatch):
+    from app import periodo
+
+    monkeypatch.setattr(metas_mod, "settings", dataclasses.replace(metas_mod.settings, meta_num_captados_mes=250))
+    m = Metas({(4, "seller", "numeros_captados"): 3, (ANA, "sdr", "numeros_captados"): 4})
+    novembro = (date(2026, 11, 1), date(2026, 11, 30))
+
+    assert m.por_usuario(*novembro, 4, "seller", "numeros_captados") == 250
+    # sem diária cadastrada, o mês inteiro ainda vale a meta fixa
+    assert m.por_usuario(*novembro, 13, "seller", "numeros_captados") == 250
+    # fora do mês inteiro segue diária × dias úteis
+    assert m.por_usuario(date(2026, 9, 14), date(2026, 9, 20), 4, "seller", "numeros_captados") == 15
+    # SDR não entra na exceção
+    assert m.por_usuario(*novembro, ANA, "sdr", "numeros_captados") == 4 * periodo.settings.dias_mes
+    assert m.somar(*novembro, [4, 13], "seller", "numeros_captados") == 500

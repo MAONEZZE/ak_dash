@@ -317,7 +317,7 @@ def test_funil_devolve_meta_de_numeros_captados_do_seller_no_periodo(monkeypatch
     )
 
     mes = cliente.get("/funil/linkedin", params={"granularidade": "mes", "periodo": "2026-11"}).json()
-    assert mes["meta_numeros_captados"] == 80  # 4 por dia × 20 dias úteis do mês
+    assert mes["meta_numeros_captados"] == 250  # mês inteiro: meta fixa do seller (META_NUM_CAPTADOS_MES)
     assert "dashboard" not in mes
 
     semana = cliente.get("/funil/linkedin", params={"granularidade": "semana", "periodo": "2026-W46"}).json()
@@ -376,8 +376,8 @@ def test_seller_200_com_numeros_captados_do_banco_e_meta_por_seller(monkeypatch)
     assert corpo["periodo"] == {"granularidade": "mes", "inicio": "2026-11-01", "fim": "2026-11-30"}
     assert corpo["avisos"] == []
     assert corpo["sellers"] == [
-        {"id_user": "4", "nome": "Duda", "imagem_url": None, "numeros_captados": 0, "numeros_captados_hoje": 0, "meta": None},
-        {"id_user": "13", "nome": "Lucas", "imagem_url": "l.png", "numeros_captados": 10, "numeros_captados_hoje": 6, "meta": 60},
+        {"id_user": "4", "nome": "Duda", "imagem_url": None, "numeros_captados": 0, "numeros_captados_hoje": 0, "meta": 250},
+        {"id_user": "13", "nome": "Lucas", "imagem_url": "l.png", "numeros_captados": 10, "numeros_captados_hoje": 6, "meta": 250},
     ]
 
 
