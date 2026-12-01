@@ -730,6 +730,31 @@ def test_sdr_devolve_ote_100_da_env(monkeypatch):
     assert resposta.json()["ote_100"] == 2000.0
 
 
+def test_sdr_devolve_recordes_de_todo_o_historico(monkeypatch):
+    from app.dominios.funil import rotas as rotas_funil_mod
+
+    cliente = _client(monkeypatch)
+    chamadas = []
+
+    def query_espia(tabela, filtros=None, *a, **kw):
+        chamadas.append((tabela, filtros))
+        return _fake_query(tabela, filtros, *a, **kw)
+
+    monkeypatch.setattr(fontes_banco_mod, "query", query_espia)
+    monkeypatch.setattr(rotas_funil_mod, "hoje_sp", lambda: date(2026, 11, 23))
+
+    resposta = cliente.get("/sdr", params={"granularidade": "mes", "periodo": "2026-11"})
+    assert resposta.status_code == 200
+    assert any(
+        tabela == "metricas_funil_sdr" and filtros["and"] == "(data.gte.2020-01-01,data.lte.2026-11-23)"
+        for tabela, filtros in chamadas
+    )
+    assert resposta.json()["recordes"] == {
+        "dia": {"id_user": "9", "valor": 3, "data": "2026-11-03"},
+        "mes": {"id_user": "9", "valor": 3, "mes": "2026-11"},
+    }
+
+
 def test_sdr_nao_consulta_o_pipedrive_e_ranking_nao_tem_negocios(monkeypatch):
     from app.dominios.funil import rotas as rotas_funil_mod
 

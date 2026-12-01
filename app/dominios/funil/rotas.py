@@ -320,6 +320,10 @@ def get_pagina_sdr(
         lambda: contar_inscritos_no_periodo(dados_evento.id, p.inicio, p.fim, status=STATUS_INSCRICOES_SED),
     )
     inscricoes_mes = sdr.inscricoes_do_mes(linhas, [s["id"] for s in sdrs], hoje)
+    historico = obter_ou_calcular(
+        f"pagina-sdr:linhas:{INICIO_HISTORICO}:{hoje}", ttl, lambda: sdr.buscar_metricas_funil_sdr(INICIO_HISTORICO, hoje)
+    )
+    valores = [(int(l["id_user"]), str(l["data"])[:10], l["inscricoes_realizadas"]) for l in historico]
     return {
         **sdr.montar_resposta_pagina_sdr(
             p, sdrs, linhas, linhas_janela, ligacoes, metas, evento_dict, dias, hoje=hoje,
@@ -328,6 +332,7 @@ def get_pagina_sdr(
             inscricoes_mes=inscricoes_mes,
             inscritos_sed_mes=inscritos_sed_mes,
         ),
+        "recordes": recordes(valores, [s["id"] for s in sdrs]),
         "ote_100": settings.ote_100,
         "avisos": [f"fonte_indisponivel:{t}" for t in tabelas_com_falha()],
     }
