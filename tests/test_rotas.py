@@ -379,13 +379,62 @@ def test_seller_200_com_numeros_captados_do_banco_e_meta_por_seller(monkeypatch)
     resposta = cliente.get("/seller", params={"granularidade": "mes", "periodo": "2026-11"})
     assert resposta.status_code == 200
     corpo = resposta.json()
-    assert chamadas == [("seller", [4, 13], date(2026, 11, 1), date(2026, 11, 30))]
+    assert ("seller", [4, 13], date(2026, 11, 1), date(2026, 11, 30)) in chamadas
     assert corpo["periodo"] == {"granularidade": "mes", "inicio": "2026-11-01", "fim": "2026-11-30"}
     assert corpo["avisos"] == []
     assert corpo["sellers"] == [
         {"id_user": "4", "nome": "Duda", "imagem_url": None, "numeros_captados": 0, "numeros_captados_hoje": 0, "meta": 250},
         {"id_user": "13", "nome": "Lucas", "imagem_url": "l.png", "numeros_captados": 10, "numeros_captados_hoje": 6, "meta": 250},
     ]
+
+
+def test_seller_devolve_recordes_de_todo_o_historico(monkeypatch):
+    from app.dominios.funil import rotas as funil_rotas_mod
+
+    monkeypatch.setattr(
+        f"{__name__}._USERS",
+        [
+            *_USERS,
+            {"id": 4, "nome": "Duda", "email": None, "imagem_url": None, "active": True},
+            {"id": 13, "nome": "Lucas", "email": None, "imagem_url": "l.png", "active": True},
+        ],
+    )
+    monkeypatch.setattr(
+        f"{__name__}._USER_CARGOS",
+        [*_USER_CARGOS, {"id_user": 4, "cargo": "seller"}, {"id_user": 13, "cargo": "seller"}],
+    )
+    cliente = _client(monkeypatch)
+    monkeypatch.setattr(
+        fontes_supabase_mod,
+        "ler_metas",
+        lambda: [{"id_user": 13, "cargo": "seller", "metrica": "numeros_captados", "valor_diario": 3}],
+    )
+    chamadas = []
+
+    def ler_metricas(cargo, ids, inicio, fim):
+        chamadas.append((cargo, sorted(ids), inicio, fim))
+        return [
+            {"data": "2026-11-02", "id_user": 13, "metrica": "numeros_captados", "valor": 6},
+            {"data": "2026-11-01", "id_user": 13, "metrica": "numeros_captados", "valor": 4},
+            {"data": "2026-11-02", "id_user": 4, "metrica": "fups", "valor": 50},
+        ]
+
+    monkeypatch.setattr(fontes_supabase_mod, "ler_metricas_do_cargo", ler_metricas)
+    monkeypatch.setattr(funil_rotas_mod, "hoje_sp", lambda: date(2026, 11, 2))
+
+    resposta = cliente.get("/seller", params={"granularidade": "mes", "periodo": "2026-11"})
+    assert resposta.status_code == 200
+    corpo = resposta.json()
+    assert sorted(chamadas) == sorted(
+        [
+            ("seller", [4, 13], date(2026, 11, 1), date(2026, 11, 30)),
+            ("seller", [4, 13], date(2020, 1, 1), date(2026, 11, 2)),
+        ]
+    )
+    assert corpo["recordes"] == {
+        "dia": {"id_user": "13", "valor": 6, "data": "2026-11-02"},
+        "mes": {"id_user": "13", "valor": 10, "mes": "2026-11"},
+    }
 
 
 def test_seller_devolve_ote_100_da_env(monkeypatch):

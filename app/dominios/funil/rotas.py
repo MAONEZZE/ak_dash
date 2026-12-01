@@ -10,6 +10,7 @@ from app.cache import obter_ou_calcular
 from app.config import donos_sdr, etiqueta_pessoa, settings
 from app.dominios.funil import evento as funil_evento, pipedrive, sdr, seller
 from app.dominios.funil.banco import buscar_contas
+from app.dominios.funil.recordes import INICIO_HISTORICO, recordes
 from app.dominios.geral.banco import (
     buscar_evento,
     buscar_proxima_imersao,
@@ -340,6 +341,7 @@ def get_pagina_seller(
 ) -> dict:
     iniciar_registro_de_falhas()
     p = _resolver_periodo_ou_400(granularidade, periodo)
+    hoje = hoje_sp()
     pessoas, metas = em_paralelo(
         lambda: obter_ou_calcular("pessoas:ativas", settings.cache_ttl_pessoas_segundos, listar_ativas),
         lambda: obter_ou_calcular("metas", settings.cache_ttl_metricas_segundos, buscar_metas),
@@ -351,8 +353,18 @@ def get_pagina_seller(
     # Números captados vêm do banco (metricas_sellers, preenchida da aba do seller na planilha), não do Pipedrive.
     ids = [s["id"] for s in sellers]
     linhas = supabase.ler_metricas_do_cargo("seller", ids, p.inicio, p.fim) if ids else []
+    historico = obter_ou_calcular(
+        f"pagina-seller:historico:{hoje}", settings.cache_ttl_metricas_segundos,
+        lambda: supabase.ler_metricas_do_cargo("seller", ids, INICIO_HISTORICO, hoje),
+    ) if ids else []
+    valores = [
+        (int(r["id_user"]), str(r["data"])[:10], r["valor"])
+        for r in historico
+        if r.get("metrica") == "numeros_captados"
+    ]
     return {
-        **seller.montar_resposta_pagina_seller(p, sellers, linhas, metas, hoje_sp()),
+        **seller.montar_resposta_pagina_seller(p, sellers, linhas, metas, hoje),
+        "recordes": recordes(valores, ids),
         "ote_100": settings.ote_100,
         "avisos": [f"fonte_indisponivel:{t}" for t in tabelas_com_falha()],
     }
