@@ -388,6 +388,25 @@ def test_seller_200_com_numeros_captados_do_banco_e_meta_por_seller(monkeypatch)
     ]
 
 
+def test_seller_devolve_ote_100_da_env(monkeypatch):
+    from app.dominios.funil import rotas as funil_rotas_mod
+
+    cliente = _client(monkeypatch)
+    monkeypatch.setattr(
+        funil_rotas_mod, "settings", dataclasses.replace(funil_rotas_mod.settings, ote_100=2000.0)
+    )
+    resposta = cliente.get("/seller", params={"granularidade": "mes", "periodo": "2026-11"})
+    assert resposta.status_code == 200
+    assert resposta.json()["ote_100"] == 2000.0
+
+    monkeypatch.setattr(
+        funil_rotas_mod, "settings", dataclasses.replace(funil_rotas_mod.settings, ote_100=None)
+    )
+    cache.invalidar()
+    corpo = cliente.get("/seller", params={"granularidade": "mes", "periodo": "2026-11"}).json()
+    assert corpo["ote_100"] is None
+
+
 def test_seller_periodo_invalido_400(monkeypatch):
     resposta = _client(monkeypatch).get("/seller", params={"granularidade": "mes", "periodo": "xx"})
     assert resposta.status_code == 400

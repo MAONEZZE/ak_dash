@@ -352,6 +352,7 @@ def get_pagina_seller(
     linhas = supabase.ler_metricas_do_cargo("seller", ids, p.inicio, p.fim) if ids else []
     return {
         **seller.montar_resposta_pagina_seller(p, sellers, linhas, metas, hoje_sp()),
+        "ote_100": settings.ote_100,
         "avisos": [f"fonte_indisponivel:{t}" for t in tabelas_com_falha()],
     }
 
