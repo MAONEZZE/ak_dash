@@ -670,6 +670,17 @@ def test_sdr_200_com_ranking_previsao_e_serie_do_evento(monkeypatch):
     assert corpo["inscritos_sed_mes"] == 0  # o fake do SED não devolve inscrição no período
 
 
+def test_sdr_devolve_ote_100_da_env(monkeypatch):
+    from app.dominios.funil import rotas as rotas_funil_mod
+
+    client = _client(monkeypatch)
+    monkeypatch.setattr(rotas_funil_mod, "hoje_sp", lambda: date(2026, 11, 23))
+    monkeypatch.setattr(rotas_funil_mod, "settings", dataclasses.replace(rotas_funil_mod.settings, ote_100=2000.0))
+    resposta = client.get("/sdr", params={"granularidade": "mes", "periodo": "2026-11"})
+    assert resposta.status_code == 200
+    assert resposta.json()["ote_100"] == 2000.0
+
+
 def test_sdr_nao_consulta_o_pipedrive_e_ranking_nao_tem_negocios(monkeypatch):
     from app.dominios.funil import rotas as rotas_funil_mod
 

@@ -327,6 +327,7 @@ def get_pagina_sdr(
             inscricoes_mes=inscricoes_mes,
             inscritos_sed_mes=inscritos_sed_mes,
         ),
+        "ote_100": settings.ote_100,
         "avisos": [f"fonte_indisponivel:{t}" for t in tabelas_com_falha()],
     }
 
