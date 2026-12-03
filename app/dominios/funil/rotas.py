@@ -24,7 +24,7 @@ from app.dominios.pessoas.banco import listar_ativas
 from app.fontes import supabase
 from app.fontes.banco import em_paralelo, iniciar_registro_de_falhas, tabelas_com_falha
 from app.metas import buscar_metas
-from app.periodo import TZ_SP, eh_mes_inteiro, hoje_sp, resolver_periodo
+from app.periodo import TZ_SP, dias_uteis_meta, eh_mes_inteiro, hoje_sp, resolver_periodo
 from app.planilhas import COLUNAS_POR_TABELA, normalizar
 
 # Pendentes + aprovados + rejeitados: badge do ranking da /sdr e velocímetro do Funil SDR.
@@ -74,6 +74,29 @@ def _contas_do_canal(canal: str, p):
     return pipedrive.aplicar_em_contas(contas, dados, canal, p.inicio, lambda nome: etiqueta_pessoa(canal, nome))
 
 
+def _captados_dos_sellers_do_canal(canal: str, inicio: date, fim: date) -> int:
+    """Números captados do canal na fonte do ranking de seller (`vw_metricas`, cargo seller): soma dos sellers donos das contas do canal."""
+
+    def calcular() -> int:
+        ids = sorted({c["id_seller"] for c in supabase.ler_contas_do_canal(canal) if c.get("id_seller") is not None})
+        if not ids:
+            return 0
+        linhas = supabase.ler_metricas_do_cargo("seller", ids, inicio, fim)
+        return sum(int(r["valor"]) for r in linhas if r.get("metrica") == "numeros_captados" and r.get("valor") is not None)
+
+    return obter_ou_calcular(f"captados-sellers:{canal}:{inicio}:{fim}", settings.cache_ttl_metricas_segundos, calcular)
+
+
+def _inscritos_por_origem(dados_evento, ttl: int) -> dict[str, int]:
+    """Inscritos do Funil SDR por origem pela etiqueta da imersão do evento do filtro. Sem evento ou sem data: zerados."""
+    if dados_evento is None or not dados_evento.data:
+        return dict(funil_evento.INSCRITOS_ZERADOS)
+    data_evento = funil_evento.data_do_evento_sp(dados_evento.data)
+    return obter_ou_calcular(
+        f"pipedrive:inscritos-origem:{data_evento}", ttl, lambda: funil_evento.buscar_inscritos_por_origem(data_evento)
+    )
+
+
 def _resolver_periodo_ou_400(granularidade: str, periodo: str):
     try:
         return resolver_periodo(granularidade, periodo)
@@ -105,10 +128,12 @@ def get_funil(
         )
     iniciar_registro_de_falhas()
     p = _resolver_periodo_ou_400(granularidade, periodo)
-    (contas, sem_conta), pessoas, metas = em_paralelo(
+    (contas, sem_conta), pessoas, metas, captados_total = em_paralelo(
         lambda: _contas_do_canal(canal, p),
         lambda: obter_ou_calcular("pessoas:ativas", settings.cache_ttl_pessoas_segundos, listar_ativas),
         lambda: obter_ou_calcular("metas", settings.cache_ttl_metricas_segundos, buscar_metas),
+        # Instagram: o total vem da fonte do ranking de seller; por perfil continua o Pipedrive.
+        lambda: _captados_dos_sellers_do_canal(canal, p.inicio, p.fim) if canal == "instagram" else None,
     )
 
     # Mês inteiro: META_NUM_CAPTADOS_MES em cada canal. Outros filtros: soma das diárias dos sellers do canal × dias.
@@ -126,6 +151,8 @@ def get_funil(
             {"id_conta": str(c.id_conta), "nome": c.nome, "metricas": c.metricas, "serie": c.serie} for c in contas
         ],
         "sem_conta": sem_conta,
+        # Total do canal quando não é a soma das contas (Instagram: ranking de seller). `None` = somar as contas.
+        "numeros_captados_total": captados_total,
         "meta_numeros_captados": meta,
     }
 
@@ -165,7 +192,7 @@ def get_funil_sdr(
     ttl = settings.cache_ttl_metricas_segundos
 
     # Tudo que não depende de outra consulta vai ao mesmo tempo.
-    linhas, metas, pessoas, dados_pipedrive, dados_evento = em_paralelo(
+    linhas, metas, pessoas, dados_pipedrive, dados_evento, captados_instagram = em_paralelo(
         lambda: obter_ou_calcular(
             f"funil-sdr:{p.inicio}:{p.fim}", ttl, lambda: sdr.buscar_metricas_funil_sdr(_inicio_serie(p), p.fim)
         ),
@@ -173,6 +200,7 @@ def get_funil_sdr(
         lambda: obter_ou_calcular("pessoas:ativas", settings.cache_ttl_pessoas_segundos, listar_ativas),
         lambda: _pipedrive(p),
         lambda: _buscar_evento_da_pagina(evento, ttl),
+        lambda: _captados_dos_sellers_do_canal("instagram", p.inicio, p.fim),
     )
     sdrs = sorted(
         (
@@ -232,7 +260,9 @@ def get_funil_sdr(
             )
     return {
         **corpo,
-        "funis": pipedrive.funis_por_origem(dados_pipedrive, p.inicio),
+        "funis": pipedrive.funis_por_origem(
+            dados_pipedrive, p.inicio, captados_instagram, _inscritos_por_origem(dados_evento, ttl)
+        ),
         "evento": None
         if dados_evento is None
         else {
@@ -333,6 +363,8 @@ def get_pagina_sdr(
             inscritos_sed_mes=inscritos_sed_mes,
         ),
         "recordes": recordes(valores, [s["id"] for s in sdrs]),
+        # Previsão de fechamento do ranking: hoje conta inteiro; mês inteiro = DIAS_MES.
+        "dias_uteis": dias_uteis_meta(p.inicio, p.fim, hoje),
         "ote_100": settings.ote_100,
         "avisos": [f"fonte_indisponivel:{t}" for t in tabelas_com_falha()],
     }
@@ -370,6 +402,8 @@ def get_pagina_seller(
     return {
         **seller.montar_resposta_pagina_seller(p, sellers, linhas, metas, hoje),
         "recordes": recordes(valores, ids),
+        # Previsão de fechamento do ranking: hoje conta inteiro; mês inteiro = DIAS_MES.
+        "dias_uteis": dias_uteis_meta(p.inicio, p.fim, hoje),
         "ote_100": settings.ote_100,
         "avisos": [f"fonte_indisponivel:{t}" for t in tabelas_com_falha()],
     }

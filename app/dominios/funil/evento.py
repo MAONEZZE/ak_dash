@@ -5,6 +5,7 @@ from datetime import date, datetime, timezone
 
 from app.cache import obter_ou_calcular
 from app.config import settings
+from app.dominios.funil import pipedrive
 from app.fontes import pipedrive as api
 from app.periodo import TZ_SP
 from app.planilhas import normalizar
@@ -50,6 +51,21 @@ def contar_almocos_pagos(ids_etiqueta: set[int], negocios: list[dict], chave_cam
     )
 
 
+INSCRITOS_ZERADOS = {o: 0 for o in pipedrive.ORIGENS}
+
+
+def contar_inscritos_por_origem(ids_etiqueta: set[int], negocios: list[dict]) -> dict[str, int]:
+    """Inscritos do Funil SDR por origem: negócios com etiqueta do evento e da origem (LinkedIn, Instagram,
+    Indicação), em qualquer estágio e status. Um negócio com duas origens conta nas duas."""
+    contagem = dict(INSCRITOS_ZERADOS)
+    for n in negocios:
+        etiquetas = tuple(n.get("label_ids") or [])
+        if ids_etiqueta & set(etiquetas):
+            for origem in pipedrive.origens_das_etiquetas(etiquetas):
+                contagem[origem] += 1
+    return contagem
+
+
 def _negocios_do_pipeline_principal() -> list[dict]:
     """Pipeline principal inteiro, em cache: Funil Evento e Almoços Pagos (de qualquer evento) usam a mesma busca."""
     if settings.pipe_id_pipeline_principal is None:
@@ -81,6 +97,20 @@ def _buscar_almocos(data_evento: date) -> int:
     if not ids:
         return 0
     return contar_almocos_pagos(ids, _negocios_do_pipeline_principal(), settings.pipe_id_campo_almoco)
+
+
+def _buscar_inscritos(data_evento: date) -> dict[str, int]:
+    ids = ids_etiquetas_do_evento(api.etiquetas_de_negocio(), data_evento)
+    if not ids:
+        return dict(INSCRITOS_ZERADOS)
+    return contar_inscritos_por_origem(ids, _negocios_do_pipeline_principal())
+
+
+def buscar_inscritos_por_origem(data_evento: date) -> dict[str, int]:
+    """Inscritos do Funil SDR agora: pipeline principal inteiro, filtrado pela etiqueta da imersão e pela da origem."""
+    return api.ou_vazio(
+        lambda: _buscar_inscritos(data_evento), dict(INSCRITOS_ZERADOS), "Pipedrive indisponível — inscritos do Funil SDR zerados"
+    )
 
 
 def buscar_almocos_pagos(data_evento: date) -> int:
