@@ -78,7 +78,6 @@ def _client(monkeypatch) -> TestClient:
     monkeypatch.setattr(funil_pipedrive_mod, "buscar_pipedrive", lambda inicio, fim: funil_pipedrive_mod.VAZIO)
     monkeypatch.setattr(funil_evento_mod, "buscar_pipedrive_evento", lambda data_evento: dict(funil_evento_mod.ZERADO))
     monkeypatch.setattr(funil_evento_mod, "buscar_almocos_pagos", lambda data_evento: 0)
-    monkeypatch.setattr(funil_evento_mod, "buscar_inscritos_por_origem", lambda data_evento: dict(funil_evento_mod.INSCRITOS_ZERADOS))
     cache.invalidar()
     app.dependency_overrides[exigir_usuario] = lambda: {"sub": "dev"}
     client = TestClient(app)
@@ -541,7 +540,7 @@ def test_funil_sdr_200_com_sdrs_e_metricas_do_dashboard(monkeypatch):
                 Fato("abordagens", "linkedin", 25564860, 507, "2026-11-03"),
             ],
             {501: (55,)},
-            [FatoOrigem("abordados", "linkedin", "2026-11-03")],
+            [FatoOrigem("abordados", "linkedin", "2026-11-03"), FatoOrigem("inscritos", "indicacao", "2026-11-06")],
         ),
     )
     monkeypatch.setenv("PIPE_ID_ETIQUETA_PESSOA_LINKEDIN_JACOB", "55")
@@ -551,10 +550,11 @@ def test_funil_sdr_200_com_sdrs_e_metricas_do_dashboard(monkeypatch):
     assert set(corpo) == {"periodo", "dias_uteis", "avisos", "metricas_time", "funis", "sdrs", "evento"}
     assert corpo["evento"] is None  # sem Confraria agendada
     # Geral = soma das 3 origens. Oportunidades = números captados LinkedIn (2, Pipedrive) + Instagram (0: a conta fake não tem seller) + indicações (1).
-    # Sem evento, não há etiqueta de imersão: inscritos zerados.
+    # Inscritos: entradas no estágio Inscrito do Pipedrive no período, mesmo sem evento.
     assert corpo["funis"]["geral"] == {
-        "numeros_captados": 2, "indicacoes": 1, "oportunidades": 3, "abordados": 1, "respondidos": 0, "inscritos": 0,
+        "numeros_captados": 2, "indicacoes": 1, "oportunidades": 3, "abordados": 1, "respondidos": 0, "inscritos": 1,
     }
+    assert corpo["funis"]["indicacao"]["inscritos"] == 1
     assert corpo["funis"]["linkedin"]["oportunidades"] == 2
     assert corpo["funis"]["instagram"]["oportunidades"] == 0
     assert [(s["nome"], s["metricas"]["abordagens"], s["metricas"]["respondidos"], s["metricas"]["indicacoes"], s["metricas"]["inscricoes_realizadas"]) for s in corpo["sdrs"]] == [
@@ -618,22 +618,25 @@ def _contas_e_metricas_de_seller_fakes(monkeypatch, chamadas: list) -> None:
     monkeypatch.setattr(fontes_supabase_mod, "ler_metricas_do_cargo", ler_metricas)
 
 
-def test_funil_sdr_instagram_captados_do_ranking_de_seller_e_inscritos_pela_etiqueta_da_imersao(monkeypatch):
+def test_funil_sdr_instagram_captados_do_ranking_de_seller_e_inscritos_pelo_filtro_de_data_nao_pelo_evento(monkeypatch):
     client = _client(monkeypatch)
     chamadas: list = []
     _contas_e_metricas_de_seller_fakes(monkeypatch, chamadas)
-    monkeypatch.setattr(
-        funil_pipedrive_mod,
-        "buscar_pipedrive",
-        lambda inicio, fim: DadosPipedrive([Fato("numeros_captados", "instagram", 1, 503, "2026-11-02")], {}, []),
-    )
-    datas_pedidas: list = []
+    periodos_pedidos: list = []
 
-    def inscritos(data_evento):
-        datas_pedidas.append(data_evento)
-        return {"linkedin": 3, "instagram": 1, "indicacao": 2}
+    def pipedrive_fake(inicio, fim):
+        periodos_pedidos.append((inicio, fim))
+        return DadosPipedrive(
+            [Fato("numeros_captados", "instagram", 1, 503, "2026-11-02")],
+            {},
+            [
+                FatoOrigem("inscritos", "linkedin", "2026-11-10"),
+                FatoOrigem("inscritos", "linkedin", "2026-11-11"),
+                FatoOrigem("inscritos", "instagram", "2026-11-12"),
+            ],
+        )
 
-    monkeypatch.setattr(funil_evento_mod, "buscar_inscritos_por_origem", inscritos)
+    monkeypatch.setattr(funil_pipedrive_mod, "buscar_pipedrive", pipedrive_fake)
 
     def query_com_evento(tabela, filtros=None, *a, **kw):
         if tabela == "events":
@@ -647,9 +650,10 @@ def test_funil_sdr_instagram_captados_do_ranking_de_seller_e_inscritos_pela_etiq
     # Mesma fonte do ranking de seller: vw_metricas do seller das contas do Instagram, no período.
     assert chamadas == [("seller", [13], date(2026, 11, 1), date(2026, 11, 30))]
     assert corpo["funis"]["instagram"]["numeros_captados"] == 7
-    assert datas_pedidas == [date(2026, 12, 2)]
+    # Com evento agendado (02/12), os inscritos continuam sendo os do período filtrado (novembro), não os do evento.
+    assert periodos_pedidos == [(date(2026, 11, 1), date(2026, 11, 30))]
     assert {o: corpo["funis"][o]["inscritos"] for o in ("geral", "linkedin", "instagram", "indicacao")} == {
-        "geral": 6, "linkedin": 3, "instagram": 1, "indicacao": 2,
+        "geral": 3, "linkedin": 2, "instagram": 1, "indicacao": 0,
     }
 
 

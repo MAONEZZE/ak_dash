@@ -87,16 +87,6 @@ def _captados_dos_sellers_do_canal(canal: str, inicio: date, fim: date) -> int:
     return obter_ou_calcular(f"captados-sellers:{canal}:{inicio}:{fim}", settings.cache_ttl_metricas_segundos, calcular)
 
 
-def _inscritos_por_origem(dados_evento, ttl: int) -> dict[str, int]:
-    """Inscritos do Funil SDR por origem pela etiqueta da imersão do evento do filtro. Sem evento ou sem data: zerados."""
-    if dados_evento is None or not dados_evento.data:
-        return dict(funil_evento.INSCRITOS_ZERADOS)
-    data_evento = funil_evento.data_do_evento_sp(dados_evento.data)
-    return obter_ou_calcular(
-        f"pipedrive:inscritos-origem:{data_evento}", ttl, lambda: funil_evento.buscar_inscritos_por_origem(data_evento)
-    )
-
-
 def _resolver_periodo_ou_400(granularidade: str, periodo: str):
     try:
         return resolver_periodo(granularidade, periodo)
@@ -261,7 +251,7 @@ def get_funil_sdr(
     return {
         **corpo,
         "funis": pipedrive.funis_por_origem(
-            dados_pipedrive, p.inicio, captados_instagram, _inscritos_por_origem(dados_evento, ttl)
+            dados_pipedrive, p.inicio, captados_instagram
         ),
         "evento": None
         if dados_evento is None

@@ -36,7 +36,7 @@ ORIGENS = ("linkedin", "instagram", "indicacao")
 
 @dataclass(frozen=True)
 class FatoOrigem:
-    etapa: str  # abordados | respondidos
+    etapa: str  # abordados | respondidos | inscritos
     origem: str  # linkedin | instagram | indicacao
     data: str  # AAAA-MM-DD no fuso de SP
 
@@ -122,8 +122,7 @@ def origens_das_etiquetas(etiquetas: tuple[int, ...]) -> list[str]:
 
 
 def contar_entradas_por_origem(entradas: list[dict], etiquetas_dos_negocios: dict[int, tuple[int, ...]], inicio: date, fim: date) -> list[FatoOrigem]:
-    """Abordados (cada negócio uma vez por origem) e respondidos por origem do negócio, na data em que entrou no estágio (SP).
-    `entradas` vem do histórico gravado pelo WorkerPipedrive. Inscritos não saem daqui: ver `evento.buscar_inscritos_por_origem`."""
+    """Abordados (cada negócio uma vez por origem), respondidos e inscritos por origem do negócio, na data em que entrou no estágio (SP). `entradas` vem do histórico gravado pelo WorkerPipedrive."""
     abordagem = {
         e
         for e in (
@@ -135,6 +134,7 @@ def contar_entradas_por_origem(entradas: list[dict], etiquetas_dos_negocios: dic
         if e is not None
     }
     respondido = {e for e in (settings.pipe_id_respondidos_pipeline_principal, settings.pipe_id_respondidos_pipeline_instagram) if e is not None}
+    inscrito = settings.pipe_id_inscrito_pipeline_principal
     fatos: list[FatoOrigem] = []
     abordados_vistos: set[tuple[int, str]] = set()
     for e in sorted(entradas, key=lambda e: (e["entrou_em"], e["id_deal"])):
@@ -147,6 +147,8 @@ def contar_entradas_por_origem(entradas: list[dict], etiquetas_dos_negocios: dic
                 fatos.append(FatoOrigem("abordados", origem, d))
             if e["id_estagio"] in respondido:
                 fatos.append(FatoOrigem("respondidos", origem, d))
+            if e["id_estagio"] == inscrito:
+                fatos.append(FatoOrigem("inscritos", origem, d))
     return fatos
 
 
@@ -171,7 +173,8 @@ def _buscar(inicio: date, fim: date) -> DadosPipedrive:
     desde = datetime.combine(inicio, time.min, tzinfo=TZ_SP)
     ate = datetime.combine(fim + timedelta(days=1), time.min, tzinfo=TZ_SP)
     oportunidade = settings.pipe_id_oportunidades_pipeline_principal
-    estagios = sorted({*_estagios(), *([oportunidade] if oportunidade is not None else [])})
+    inscrito = settings.pipe_id_inscrito_pipeline_principal
+    estagios = sorted({*_estagios(), *([oportunidade] if oportunidade is not None else []), *([inscrito] if inscrito is not None else [])})
     criados, entradas = em_paralelo(
         lambda: api.negocios_criados_desde(desde),
         lambda: supabase.ler_entradas_estagio(estagios, desde, ate) if estagios else [],
@@ -245,12 +248,10 @@ def linhas_sdr(dados: DadosPipedrive, id_dash_por_dono: dict[int, int]) -> list[
 ETAPAS_FUNIL_SDR = ("numeros_captados", "indicacoes", "oportunidades", "abordados", "respondidos", "inscritos")
 
 
-def funis_por_origem(
-    dados: DadosPipedrive, inicio: date, captados_instagram: int, inscritos: dict[str, int]
-) -> dict[str, dict[str, int]]:
+def funis_por_origem(dados: DadosPipedrive, inicio: date, captados_instagram: int) -> dict[str, dict[str, int]]:
     """Funil SDR por origem (etiqueta do negócio), só dias a partir de `inicio`. Oportunidades = números captados
     + indicações (Indicação). Números captados: LinkedIn pela regra da página de canal; Instagram = `captados_instagram`
-    (a fonte do ranking de seller). `inscritos` por origem vem da etiqueta da imersão. Geral = soma simples das 3 origens."""
+    (a fonte do ranking de seller). Inscritos: entradas no estágio Inscrito no período (filtro de data, não o evento). Geral = soma simples das 3 origens."""
     funis = {o: {e: 0 for e in ETAPAS_FUNIL_SDR} for o in ORIGENS}
     desde = inicio.isoformat()
     for f in dados.fatos:
@@ -264,8 +265,6 @@ def funis_por_origem(
     for fo in dados.fatos_origem:
         if fo.data >= desde:
             funis[fo.origem][fo.etapa] += 1
-    for origem in ORIGENS:
-        funis[origem]["inscritos"] = inscritos.get(origem, 0)
     for funil in funis.values():
         funil["oportunidades"] = funil["numeros_captados"] + funil["indicacoes"]
     geral = {e: sum(funil[e] for funil in funis.values()) for e in ETAPAS_FUNIL_SDR}

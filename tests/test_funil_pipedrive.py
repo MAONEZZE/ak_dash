@@ -136,7 +136,7 @@ def test_buscar_pipedrive_junta_criados_e_entradas_do_historico(monkeypatch):
 
     desde = datetime(2026, 11, 1, tzinfo=TZ_SP)
     assert criados == [desde]
-    assert entradas_pedidas == [([1, 11, 12, 21, 22], desde, datetime(2026, 12, 1, tzinfo=TZ_SP))]
+    assert entradas_pedidas == [([1, 11, 12, 21, 22, 31], desde, datetime(2026, 12, 1, tzinfo=TZ_SP))]
     # só os números captados precisam da etiqueta da pessoa
     assert pessoas_pedidas == [501]
     assert resultado == pipedrive.DadosPipedrive(
@@ -264,8 +264,7 @@ def test_buscar_pipedrive_le_a_oportunidade_feita_e_pede_etiquetas_dos_negocios_
 
     resultado = pipedrive.buscar_pipedrive(date(2026, 11, 1), date(2026, 11, 30))
 
-    # Inscritos saem da etiqueta da imersão (evento.py), não do histórico: o estágio Inscrito (31) não é lido.
-    assert estagios_pedidos == [1, 11, 12, 21, 22]
+    assert estagios_pedidos == [1, 11, 12, 21, 22, 31]
     assert negocios_pedidos == [30, 40]
     assert pessoas_pedidas == [901, 801]
     assert resultado.fatos == [
@@ -293,6 +292,8 @@ def test_entradas_por_origem_contam_pela_etiqueta_do_negocio():
         pipedrive.FatoOrigem("respondidos", "linkedin", "2026-11-04"),
         pipedrive.FatoOrigem("abordados", "instagram", "2026-11-05"),
         pipedrive.FatoOrigem("abordados", "indicacao", "2026-11-05"),
+        pipedrive.FatoOrigem("inscritos", "instagram", "2026-11-06"),
+        pipedrive.FatoOrigem("inscritos", "indicacao", "2026-11-06"),
     ]
 
 
@@ -313,19 +314,18 @@ def test_funis_por_origem_somam_cada_origem_e_o_geral_e_a_soma():
         [
             pipedrive.FatoOrigem("abordados", "linkedin", "2026-11-03"),
             pipedrive.FatoOrigem("respondidos", "linkedin", "2026-11-04"),
+            pipedrive.FatoOrigem("inscritos", "instagram", "2026-11-05"),
             pipedrive.FatoOrigem("abordados", "indicacao", "2026-11-05"),
             # antes do início
             pipedrive.FatoOrigem("abordados", "linkedin", "2026-10-30"),
         ],
     )
 
-    funis = pipedrive.funis_por_origem(
-        dados, date(2026, 11, 1), captados_instagram=7, inscritos={"linkedin": 4, "instagram": 1, "indicacao": 2}
-    )
+    funis = pipedrive.funis_por_origem(dados, date(2026, 11, 1), captados_instagram=7)
 
     assert funis == {
-        "geral": {"numeros_captados": 9, "indicacoes": 1, "oportunidades": 10, "abordados": 2, "respondidos": 1, "inscritos": 7},
-        "linkedin": {"numeros_captados": 2, "indicacoes": 0, "oportunidades": 2, "abordados": 1, "respondidos": 1, "inscritos": 4},
+        "geral": {"numeros_captados": 9, "indicacoes": 1, "oportunidades": 10, "abordados": 2, "respondidos": 1, "inscritos": 1},
+        "linkedin": {"numeros_captados": 2, "indicacoes": 0, "oportunidades": 2, "abordados": 1, "respondidos": 1, "inscritos": 0},
         "instagram": {"numeros_captados": 7, "indicacoes": 0, "oportunidades": 7, "abordados": 0, "respondidos": 0, "inscritos": 1},
-        "indicacao": {"numeros_captados": 0, "indicacoes": 1, "oportunidades": 1, "abordados": 1, "respondidos": 0, "inscritos": 2},
+        "indicacao": {"numeros_captados": 0, "indicacoes": 1, "oportunidades": 1, "abordados": 1, "respondidos": 0, "inscritos": 0},
     }
