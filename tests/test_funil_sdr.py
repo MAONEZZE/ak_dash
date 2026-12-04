@@ -40,7 +40,19 @@ def test_meta_do_sdr_e_a_parte_dele_na_meta_do_time_pela_diaria():
     assert METAS.da_pessoa(resolver_periodo("mes", "2026-11"), [11, 99], 99, "inscricoes_realizadas") is None
 
 
-def test_montar_resposta_soma_por_sdr_e_calcula_metricas_do_time():
+def test_mes_pela_diaria_multiplica_a_diaria_por_dias_mes(monkeypatch):
+    """Funil SDR, filtro de mês: velocímetro do SDR = diária × DIAS_MES; card do time = soma das diárias × DIAS_MES."""
+    monkeypatch.setattr(periodo_mod, "settings", dataclasses.replace(periodo_mod.settings, dias_mes=22))
+    mes, ids = resolver_periodo("mes", "2026-11"), [11, 14]
+    assert METAS.do_time(mes, ids, "inscricoes_realizadas", mes_pela_diaria=True) == 286  # (7 + 6) × 22
+    assert METAS.da_pessoa(mes, ids, 11, "inscricoes_realizadas", mes_pela_diaria=True) == 154  # 7 × 22
+    assert METAS.da_pessoa(mes, ids, 14, "inscricoes_realizadas", mes_pela_diaria=True) == 132  # 6 × 22
+    # semana continua com a meta editável
+    assert METAS.do_time(resolver_periodo("semana", "2026-W47"), ids, "inscricoes_realizadas", mes_pela_diaria=True) == 55
+
+
+def test_montar_resposta_soma_por_sdr_e_calcula_metricas_do_time(monkeypatch):
+    monkeypatch.setattr(periodo_mod, "settings", dataclasses.replace(periodo_mod.settings, dias_mes=22))
     periodo = resolver_periodo("mes", "2026-11")
     sdrs = [{"id": 11, "nome": "Juca", "imagem_url": None}, {"id": 14, "nome": "Jennifer", "imagem_url": "j.png"}]
     linhas = [
@@ -66,12 +78,15 @@ def test_montar_resposta_soma_por_sdr_e_calcula_metricas_do_time():
 
     inscricoes, indicacoes, reunioes = corpo["metricas_time"]
     assert inscricoes["metrica"] == "inscricoes_realizadas"
-    assert (inscricoes["realizado"], inscricoes["meta_periodo"]) == (6, 88)
-    assert inscricoes["falta_folga"] == {"tipo": "falta", "valor": 82}
-    assert inscricoes["pct_atingimento"] == 6.8
+    # mês: (diária Juca 7 + diária Jennifer 6) × DIAS_MES 22, não a meta mensal editável (88)
+    assert (inscricoes["realizado"], inscricoes["meta_periodo"]) == (6, 286)
+    assert inscricoes["falta_folga"] == {"tipo": "falta", "valor": 280}
+    assert inscricoes["pct_atingimento"] == 2.1
+    # velocímetros: diária de cada SDR × DIAS_MES
+    assert [s["meta_inscricoes"] for s in corpo["sdrs"]] == [154, 132]
     assert inscricoes["previsao"] is not None  # só no mês
     assert (indicacoes["realizado"], indicacoes["meta_periodo"], indicacoes["pct_atingimento"]) == (2, None, None)
-    assert (reunioes["realizado"], reunioes["meta_periodo"]) == (3, 44)
+    assert (reunioes["realizado"], reunioes["meta_periodo"]) == (3, 44)  # reuniões seguem a meta mensal editável
 
 
 def test_montar_resposta_linhas_antes_do_periodo_so_entram_na_serie():

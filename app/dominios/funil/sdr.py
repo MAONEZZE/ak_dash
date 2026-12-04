@@ -25,11 +25,12 @@ class MetasFunilSdr:
     semanais: dict[str, int]
     mensais: dict[str, int]
 
-    def do_time(self, periodo: Periodo, ids: list[int], metrica: str) -> int | None:
-        """Dia: soma das diárias. Semana e mês: metas editáveis da aba. Ano e custom: soma das diárias × dias úteis."""
+    def do_time(self, periodo: Periodo, ids: list[int], metrica: str, mes_pela_diaria: bool = False) -> int | None:
+        """Dia: soma das diárias. Semana e mês: metas editáveis da aba. Ano e custom: soma das diárias × dias úteis.
+        `mes_pela_diaria`: no mês, soma das diárias × DIAS_MES em vez da meta mensal editável."""
         if periodo.granularidade == "semana":
             return self.semanais.get(metrica)
-        if periodo.granularidade == "mes":
+        if periodo.granularidade == "mes" and not mes_pela_diaria:
             return self.mensais.get(metrica)
         diarias = [self.diarias[(i, metrica)] for i in ids if (i, metrica) in self.diarias]
         if not diarias:
@@ -37,12 +38,15 @@ class MetasFunilSdr:
         dias = 1 if periodo.granularidade == "dia" else dias_uteis_totais(periodo.inicio, periodo.fim)
         return sum(diarias) * dias
 
-    def da_pessoa(self, periodo: Periodo, ids: list[int], id_user: int, metrica: str) -> int | None:
+    def da_pessoa(
+        self, periodo: Periodo, ids: list[int], id_user: int, metrica: str, mes_pela_diaria: bool = False
+    ) -> int | None:
         """Parte do SDR na meta do time, na proporção da meta diária dele entre as do time
-        (dia/ano/custom: diária × dias úteis; semana/mês: fatia da meta editável). Sem diária, `None`."""
+        (dia/ano/custom: diária × dias úteis; semana/mês: fatia da meta editável). Sem diária, `None`.
+        `mes_pela_diaria`: no mês, diária × DIAS_MES."""
         diaria = self.diarias.get((id_user, metrica))
         soma = sum(self.diarias.get((i, metrica), 0) for i in ids)
-        do_time = self.do_time(periodo, ids, metrica)
+        do_time = self.do_time(periodo, ids, metrica, mes_pela_diaria)
         if not diaria or not soma or do_time is None:
             return None
         return round(do_time * diaria / soma)
@@ -205,7 +209,8 @@ def montar_resposta(
     metricas_time = []
     for m in METRICAS_DASHBOARD:
         realizado = total(m)
-        meta = metas.do_time(periodo, ids, m)
+        # Funil SDR, filtro de mês: inscrições = (soma das diárias) × DIAS_MES; o resto segue a meta mensal editável.
+        meta = metas.do_time(periodo, ids, m, mes_pela_diaria=m == "inscricoes_realizadas")
         metricas_time.append(
             {
                 "metrica": m,
@@ -227,7 +232,7 @@ def montar_resposta(
                 "imagem_url": s.get("imagem_url"),
                 "metricas": somas[s["id"]],
                 # Cards de inscrições por SDR (fundo pisca na cor do atingimento).
-                "meta_inscricoes": metas.da_pessoa(periodo, ids, s["id"], "inscricoes_realizadas"),
+                "meta_inscricoes": metas.da_pessoa(periodo, ids, s["id"], "inscricoes_realizadas", mes_pela_diaria=True),
                 "serie": series[s["id"]],
             }
             for s in sdrs
