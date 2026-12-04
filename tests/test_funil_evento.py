@@ -51,6 +51,54 @@ def test_conta_negocios_da_etiqueta_por_estagio_e_vendas_pelos_ganhos_do_pipelin
     }
 
 
+def test_inscritos_por_origem_contam_todo_negocio_com_a_etiqueta_da_imersao_e_da_origem(monkeypatch):
+    from app.dominios.funil import pipedrive
+
+    monkeypatch.setattr(
+        pipedrive,
+        "settings",
+        dataclasses.replace(
+            pipedrive.settings,
+            pipe_id_etiqueta_negocio_linkedin=101,
+            pipe_id_etiqueta_negocio_instagram=127,
+            pipe_id_etiqueta_negocio_indicacao=102,
+        ),
+    )
+    negocios = [
+        # qualquer estágio e status conta
+        {"stage_id": 7, "status": "open", "label_ids": [130, 101]},
+        {"stage_id": 44, "status": "open", "label_ids": [130, 101]},
+        {"stage_id": 50, "status": "won", "label_ids": [130, 127]},
+        # duas origens: conta nas duas
+        {"stage_id": 7, "status": "open", "label_ids": [130, 127, 102]},
+        # sem etiqueta da imersão
+        {"stage_id": 7, "status": "open", "label_ids": [101]},
+        # imersão sem origem
+        {"stage_id": 7, "status": "open", "label_ids": [130]},
+        {"stage_id": 7, "status": "open", "label_ids": None},
+    ]
+    assert evento.contar_inscritos_por_origem({130}, negocios) == {"linkedin": 2, "instagram": 2, "indicacao": 1}
+
+
+def test_buscar_inscritos_por_origem_le_o_pipeline_principal_pela_etiqueta_da_imersao(monkeypatch):
+    from app.dominios.funil import pipedrive
+
+    monkeypatch.setattr(
+        evento, "settings", dataclasses.replace(evento.settings, pipe_id_pipeline_principal=3, cache_ttl_metricas_segundos=0)
+    )
+    monkeypatch.setattr(pipedrive, "settings", dataclasses.replace(pipedrive.settings, pipe_id_etiqueta_negocio_linkedin=101))
+    monkeypatch.setattr(evento.api, "etiquetas_de_negocio", lambda: {130: "imersão_02/12", 131: "imersão_30/03"})
+    monkeypatch.setattr(
+        evento.api,
+        "negocios_atuais_no_pipeline",
+        lambda id_pipeline: [{"label_ids": [130, 101]}, {"label_ids": [131, 101]}] if id_pipeline == 3 else [],
+    )
+
+    assert evento.buscar_inscritos_por_origem(date(2026, 12, 2)) == {"linkedin": 1, "instagram": 0, "indicacao": 0}
+    # sem etiqueta da imersão no Pipedrive: zerado
+    assert evento.buscar_inscritos_por_origem(date(2026, 5, 5)) == {"linkedin": 0, "instagram": 0, "indicacao": 0}
+
+
 def test_almoco_pago_conta_198_ou_199_so_com_a_etiqueta_do_evento():
     ids = {130}
     chave = "k"
