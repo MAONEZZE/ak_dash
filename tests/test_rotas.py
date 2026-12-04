@@ -17,6 +17,7 @@ from app import workers
 from app.auth import exigir_usuario
 from app.dominios.funil import evento as funil_evento_mod
 from app.dominios.funil import pipedrive as funil_pipedrive_mod
+from app.dominios.funil import seller as funil_seller_mod
 from app.dominios.funil.pipedrive import DadosPipedrive, Fato, FatoOrigem
 from app.dominios.geral import rotas as geral_rotas_mod
 from app.fontes import banco as fontes_banco_mod
@@ -78,6 +79,7 @@ def _client(monkeypatch) -> TestClient:
     monkeypatch.setattr(funil_pipedrive_mod, "buscar_pipedrive", lambda inicio, fim: funil_pipedrive_mod.VAZIO)
     monkeypatch.setattr(funil_evento_mod, "buscar_pipedrive_evento", lambda data_evento: dict(funil_evento_mod.ZERADO))
     monkeypatch.setattr(funil_evento_mod, "buscar_almocos_pagos", lambda data_evento: 0)
+    monkeypatch.setattr(funil_seller_mod, "buscar_negocios_criados", lambda desde: [])
     cache.invalidar()
     app.dependency_overrides[exigir_usuario] = lambda: {"sub": "dev"}
     client = TestClient(app)
@@ -336,7 +338,8 @@ def test_funil_no_mes_inteiro_meta_de_numeros_captados_e_a_fixa_de_cada_canal(mo
     assert sem_seller_semana["meta_numeros_captados"] is None
 
 
-def test_seller_200_com_numeros_captados_do_banco_e_meta_por_seller(monkeypatch):
+def _cenario_seller(monkeypatch, negocios):
+    """Duda (4) dona das contas do LinkedIn e Lucas (13) do Instagram; PROSP_LINKEDIN=10, PROSP_INSTA=20."""
     from app.dominios.funil import rotas as funil_rotas_mod
 
     monkeypatch.setattr(
@@ -357,83 +360,64 @@ def test_seller_200_com_numeros_captados_do_banco_e_meta_por_seller(monkeypatch)
         "ler_metas",
         lambda: [{"id_user": 13, "cargo": "seller", "metrica": "numeros_captados", "valor_diario": 3}],
     )
-    chamadas = []
-
-    def ler_metricas(cargo, ids, inicio, fim):
-        chamadas.append((cargo, sorted(ids), inicio, fim))
-        return [
-            {"data": "2026-11-02", "id_user": 13, "metrica": "numeros_captados", "valor": 6},
-            {"data": "2026-11-01", "id_user": 13, "metrica": "numeros_captados", "valor": 4},
-            {"data": "2026-11-02", "id_user": 4, "metrica": "fups", "valor": 50},
-        ]
-
-    monkeypatch.setattr(fontes_supabase_mod, "ler_metricas_do_cargo", ler_metricas)
-    monkeypatch.setattr(funil_rotas_mod, "hoje_sp", lambda: date(2026, 11, 2))
-    # O Pipedrive não entra mais na página Seller: mesmo com fato de números captados, nada muda.
+    contas = {
+        "linkedin": [{"id": 4, "canal": "linkedin", "nome": "Jacob", "id_seller": 4}],
+        "instagram": [{"id": 1, "canal": "instagram", "nome": "Mary", "id_seller": 13}],
+    }
+    monkeypatch.setattr(fontes_supabase_mod, "ler_contas_do_canal", lambda canal: contas[canal])
     monkeypatch.setattr(
-        funil_pipedrive_mod,
-        "buscar_pipedrive",
-        lambda inicio, fim: DadosPipedrive([Fato("numeros_captados", "instagram", 1, 502, "2026-11-02")], {}),
+        funil_seller_mod,
+        "settings",
+        dataclasses.replace(funil_seller_mod.settings, pipe_id_etiqueta_negocio_linkedin=10, pipe_id_etiqueta_negocio_instagram=20),
     )
+    buscas = []
+
+    def buscar(desde):
+        buscas.append(desde)
+        return negocios
+
+    monkeypatch.setattr(funil_seller_mod, "buscar_negocios_criados", buscar)
+    monkeypatch.setattr(funil_rotas_mod, "hoje_sp", lambda: date(2026, 11, 2))
+    return cliente, buscas
+
+
+def test_seller_200_com_numeros_captados_dos_negocios_criados_no_pipedrive_e_meta_por_seller(monkeypatch):
+    negocios = [
+        {"add_time": "2026-11-02T13:00:00Z", "label_ids": [20]},
+        {"add_time": "2026-11-02T14:00:00Z", "label_ids": [20]},
+        {"add_time": "2026-11-01T14:00:00Z", "label_ids": [20]},
+        {"add_time": "2026-11-01T15:00:00Z", "label_ids": [10]},
+        {"add_time": "2026-11-02T15:00:00Z", "label_ids": [99]},  # sem PROSP: não conta
+        {"add_time": "2026-10-31T15:00:00Z", "label_ids": [10]},  # fora do período
+    ]
+    cliente, buscas = _cenario_seller(monkeypatch, negocios)
 
     resposta = cliente.get("/seller", params={"granularidade": "mes", "periodo": "2026-11"})
     assert resposta.status_code == 200
     corpo = resposta.json()
-    assert ("seller", [4, 13], date(2026, 11, 1), date(2026, 11, 30)) in chamadas
+    assert buscas == [date(2020, 1, 1)]
     assert corpo["periodo"] == {"granularidade": "mes", "inicio": "2026-11-01", "fim": "2026-11-30"}
     assert corpo["avisos"] == []
     assert corpo["sellers"] == [
-        {"id_user": "4", "nome": "Duda", "imagem_url": None, "numeros_captados": 0, "numeros_captados_hoje": 0, "meta": 250},
-        {"id_user": "13", "nome": "Lucas", "imagem_url": "l.png", "numeros_captados": 10, "numeros_captados_hoje": 6, "meta": 250},
+        {"id_user": "4", "nome": "Duda", "imagem_url": None, "numeros_captados": 1, "numeros_captados_hoje": 0, "meta": 250},
+        {"id_user": "13", "nome": "Lucas", "imagem_url": "l.png", "numeros_captados": 3, "numeros_captados_hoje": 2, "meta": 250},
     ]
 
 
 def test_seller_devolve_recordes_de_todo_o_historico(monkeypatch):
-    from app.dominios.funil import rotas as funil_rotas_mod
+    negocios = [
+        {"add_time": "2026-11-02T13:00:00Z", "label_ids": [20]},
+        {"add_time": "2026-11-01T14:00:00Z", "label_ids": [20]},
+        {"add_time": "2026-10-10T14:00:00Z", "label_ids": [10]},
+        {"add_time": "2026-10-10T15:00:00Z", "label_ids": [10]},
+        {"add_time": "2026-10-11T15:00:00Z", "label_ids": [10]},
+    ]
+    cliente, _ = _cenario_seller(monkeypatch, negocios)
 
-    monkeypatch.setattr(
-        f"{__name__}._USERS",
-        [
-            *_USERS,
-            {"id": 4, "nome": "Duda", "email": None, "imagem_url": None, "active": True},
-            {"id": 13, "nome": "Lucas", "email": None, "imagem_url": "l.png", "active": True},
-        ],
-    )
-    monkeypatch.setattr(
-        f"{__name__}._USER_CARGOS",
-        [*_USER_CARGOS, {"id_user": 4, "cargo": "seller"}, {"id_user": 13, "cargo": "seller"}],
-    )
-    cliente = _client(monkeypatch)
-    monkeypatch.setattr(
-        fontes_supabase_mod,
-        "ler_metas",
-        lambda: [{"id_user": 13, "cargo": "seller", "metrica": "numeros_captados", "valor_diario": 3}],
-    )
-    chamadas = []
-
-    def ler_metricas(cargo, ids, inicio, fim):
-        chamadas.append((cargo, sorted(ids), inicio, fim))
-        return [
-            {"data": "2026-11-02", "id_user": 13, "metrica": "numeros_captados", "valor": 6},
-            {"data": "2026-11-01", "id_user": 13, "metrica": "numeros_captados", "valor": 4},
-            {"data": "2026-11-02", "id_user": 4, "metrica": "fups", "valor": 50},
-        ]
-
-    monkeypatch.setattr(fontes_supabase_mod, "ler_metricas_do_cargo", ler_metricas)
-    monkeypatch.setattr(funil_rotas_mod, "hoje_sp", lambda: date(2026, 11, 2))
-
-    resposta = cliente.get("/seller", params={"granularidade": "mes", "periodo": "2026-11"})
-    assert resposta.status_code == 200
-    corpo = resposta.json()
-    assert sorted(chamadas) == sorted(
-        [
-            ("seller", [4, 13], date(2026, 11, 1), date(2026, 11, 30)),
-            ("seller", [4, 13], date(2020, 1, 1), date(2026, 11, 2)),
-        ]
-    )
+    corpo = cliente.get("/seller", params={"granularidade": "mes", "periodo": "2026-11"}).json()
     assert corpo["recordes"] == {
-        "dia": {"id_user": "13", "valor": 6, "data": "2026-11-02"},
-        "mes": {"id_user": "13", "valor": 10, "mes": "2026-11"},
+        "dia": {"id_user": "4", "valor": 2, "data": "2026-10-10"},
+        "mes": {"id_user": "4", "valor": 3, "mes": "2026-10"},
     }
 
 

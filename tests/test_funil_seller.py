@@ -28,3 +28,62 @@ def test_montar_resposta_pagina_seller_soma_numeros_captados_do_banco_no_mes_e_h
             {"id_user": "13", "nome": "Lucas", "imagem_url": "l.png", "numeros_captados": 17, "numeros_captados_hoje": 6, "meta": 250},
         ],
     }
+
+
+def _settings_com_etiquetas(monkeypatch):
+    import dataclasses
+
+    monkeypatch.setattr(
+        seller,
+        "settings",
+        dataclasses.replace(seller.settings, pipe_id_etiqueta_negocio_linkedin=10, pipe_id_etiqueta_negocio_instagram=20),
+    )
+
+
+def test_sellers_por_etiqueta_liga_a_etiqueta_do_canal_ao_seller_dono_das_contas(monkeypatch):
+    _settings_com_etiquetas(monkeypatch)
+    contas = {
+        "linkedin": [{"id": 1, "id_seller": 4}, {"id": 2, "id_seller": 4}],
+        "instagram": [{"id": 3, "id_seller": 13}, {"id": 5, "id_seller": None}],
+    }
+    assert seller.sellers_por_etiqueta(contas) == {10: {4}, 20: {13}}
+
+
+def test_sellers_por_etiqueta_ignora_canal_sem_seller_ou_sem_etiqueta_configurada(monkeypatch):
+    import dataclasses
+
+    monkeypatch.setattr(
+        seller,
+        "settings",
+        dataclasses.replace(seller.settings, pipe_id_etiqueta_negocio_linkedin=None, pipe_id_etiqueta_negocio_instagram=20),
+    )
+    contas = {"linkedin": [{"id": 1, "id_seller": 4}], "instagram": [{"id": 3, "id_seller": None}]}
+    assert seller.sellers_por_etiqueta(contas) == {}
+
+
+def test_linhas_de_negocios_conta_cada_negocio_prosp_para_o_seller_no_dia_de_criacao_em_sp():
+    por_etiqueta = {10: {4}, 20: {13}}
+    negocios = [
+        {"add_time": "2026-12-03T14:00:00Z", "label_ids": [10]},  # LinkedIn → Duda
+        {"add_time": "2026-12-04T02:30:00Z", "label_ids": [20, 99]},  # 23h30 do dia 03 em SP → Lucas
+        {"add_time": "2026-12-03T15:00:00Z", "label_ids": [99]},  # sem etiqueta de prospecção: não conta
+        {"add_time": "2026-12-03T16:00:00Z", "label_ids": None},
+        {"add_time": "2026-12-03T17:00:00Z", "label_ids": [10, 20]},  # as duas: conta para os dois
+    ]
+    assert seller.linhas_de_negocios(negocios, por_etiqueta) == [
+        {"data": "2026-12-03", "id_user": 4, "metrica": "numeros_captados", "valor": 1},
+        {"data": "2026-12-03", "id_user": 13, "metrica": "numeros_captados", "valor": 1},
+        {"data": "2026-12-03", "id_user": 4, "metrica": "numeros_captados", "valor": 1},
+        {"data": "2026-12-03", "id_user": 13, "metrica": "numeros_captados", "valor": 1},
+    ]
+
+
+def test_buscar_negocios_criados_com_pipedrive_fora_do_ar_devolve_vazio(monkeypatch):
+    from app.fontes import pipedrive as api
+
+    def fora_do_ar(inicio):
+        raise api.PipedriveIndisponivel("caiu")
+
+    monkeypatch.setattr(api, "negocios_criados_desde", fora_do_ar)
+    monkeypatch.setattr(api.banco, "registrar_falha", lambda tabela: None)
+    assert seller.buscar_negocios_criados(date(2026, 12, 1)) == []
