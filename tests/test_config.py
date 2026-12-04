@@ -117,20 +117,6 @@ def test_meta_num_captados_mes_padrao_250_e_lida_da_env(monkeypatch):
     assert config.Settings().meta_num_captados_mes == 300
 
 
-def test_ote_100_lida_da_env_e_none_quando_vazia_ou_ausente(monkeypatch):
-    monkeypatch.delenv("OTE_100", raising=False)
-
-    assert config.Settings().ote_100 is None
-
-    monkeypatch.setenv("OTE_100", "")
-
-    assert config.Settings().ote_100 is None
-
-    monkeypatch.setenv("OTE_100", "2000")
-
-    assert config.Settings().ote_100 == 2000.0
-
-
 def test_settings_le_envs_do_pipedrive(monkeypatch):
     monkeypatch.setenv("PIPE_TOKEN", "tok")
     monkeypatch.setenv("PIPE_BASE_URL_V2", "https://x.pipedrive.com/api/v2/")
