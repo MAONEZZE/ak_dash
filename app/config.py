@@ -24,6 +24,13 @@ def _int_env(nome: str) -> int | None:
     return int(valor)
 
 
+def _float_env(nome: str) -> float | None:
+    valor = os.getenv(nome)
+    if valor is None or not valor.strip():
+        return None
+    return float(valor)
+
+
 @dataclass(frozen=True)
 class Settings:
     supabase_url: str | None = field(default_factory=lambda: os.getenv("SUPABASE_URL"))
@@ -78,6 +85,8 @@ class Settings:
     meta_num_captados_mes: int = field(
         default_factory=lambda: int(os.getenv("META_NUM_CAPTADOS_MES", "250"))
     )
+    # Valor (R$) de 100% da OTE (bônus por meta), igual para SDR e Seller — páginas /sdr e /seller. Vazio = sem OTE.
+    ote_100: float | None = field(default_factory=lambda: _float_env("OTE_100"))
     google_service_account_json: str | None = field(
         default_factory=lambda: os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON") or None
     )

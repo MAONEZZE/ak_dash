@@ -302,6 +302,7 @@ def test_funis_por_origem_somam_cada_origem_e_o_geral_e_a_soma():
         [
             Fato("numeros_captados", "linkedin", 1, 1, "2026-11-03"),
             Fato("numeros_captados", "linkedin", 1, 2, "2026-11-03"),
+            # Instagram vem do ranking de seller (captados_instagram), não do Pipedrive
             Fato("numeros_captados", "instagram", 1, 2, "2026-11-03"),
             Fato("indicacoes", None, 1, 3, "2026-11-04"),
             # antes do início
@@ -320,9 +321,11 @@ def test_funis_por_origem_somam_cada_origem_e_o_geral_e_a_soma():
         ],
     )
 
-    assert pipedrive.funis_por_origem(dados, date(2026, 11, 1)) == {
-        "geral": {"numeros_captados": 3, "indicacoes": 1, "oportunidades": 4, "abordados": 2, "respondidos": 1, "inscritos": 1},
+    funis = pipedrive.funis_por_origem(dados, date(2026, 11, 1), captados_instagram=7)
+
+    assert funis == {
+        "geral": {"numeros_captados": 9, "indicacoes": 1, "oportunidades": 10, "abordados": 2, "respondidos": 1, "inscritos": 1},
         "linkedin": {"numeros_captados": 2, "indicacoes": 0, "oportunidades": 2, "abordados": 1, "respondidos": 1, "inscritos": 0},
-        "instagram": {"numeros_captados": 1, "indicacoes": 0, "oportunidades": 1, "abordados": 0, "respondidos": 0, "inscritos": 1},
+        "instagram": {"numeros_captados": 7, "indicacoes": 0, "oportunidades": 7, "abordados": 0, "respondidos": 0, "inscritos": 1},
         "indicacao": {"numeros_captados": 0, "indicacoes": 1, "oportunidades": 1, "abordados": 1, "respondidos": 0, "inscritos": 0},
     }

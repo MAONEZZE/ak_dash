@@ -248,18 +248,20 @@ def linhas_sdr(dados: DadosPipedrive, id_dash_por_dono: dict[int, int]) -> list[
 ETAPAS_FUNIL_SDR = ("numeros_captados", "indicacoes", "oportunidades", "abordados", "respondidos", "inscritos")
 
 
-def funis_por_origem(dados: DadosPipedrive, inicio: date) -> dict[str, dict[str, int]]:
+def funis_por_origem(dados: DadosPipedrive, inicio: date, captados_instagram: int) -> dict[str, dict[str, int]]:
     """Funil SDR por origem (etiqueta do negócio), só dias a partir de `inicio`. Oportunidades = números captados
-    (LinkedIn/Instagram, as regras das páginas de canal) + indicações (Indicação). Geral = soma simples das 3 origens."""
+    + indicações (Indicação). Números captados: LinkedIn pela regra da página de canal; Instagram = `captados_instagram`
+    (a fonte do ranking de seller). Inscritos: entradas no estágio Inscrito no período (filtro de data, não o evento). Geral = soma simples das 3 origens."""
     funis = {o: {e: 0 for e in ETAPAS_FUNIL_SDR} for o in ORIGENS}
     desde = inicio.isoformat()
     for f in dados.fatos:
         if f.data < desde:
             continue
-        if f.metrica == "numeros_captados" and f.canal in ("linkedin", "instagram"):
-            funis[f.canal]["numeros_captados"] += 1
+        if f.metrica == "numeros_captados" and f.canal == "linkedin":
+            funis["linkedin"]["numeros_captados"] += 1
         elif f.metrica == "indicacoes":
             funis["indicacao"]["indicacoes"] += 1
+    funis["instagram"]["numeros_captados"] = captados_instagram
     for fo in dados.fatos_origem:
         if fo.data >= desde:
             funis[fo.origem][fo.etapa] += 1

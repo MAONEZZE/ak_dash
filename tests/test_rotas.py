@@ -276,7 +276,7 @@ def test_funil_linkedin_200_com_contas_do_periodo(monkeypatch):
         }
     ]
     assert corpo["avisos"] == []
-    assert set(corpo) == {"periodo", "avisos", "contas", "sem_conta", "meta_numeros_captados"}
+    assert set(corpo) == {"periodo", "avisos", "contas", "sem_conta", "numeros_captados_total", "meta_numeros_captados"}
     assert corpo["sem_conta"] == {k: 0 for k in corpo["contas"][0]["metricas"]}
 
 
@@ -379,13 +379,93 @@ def test_seller_200_com_numeros_captados_do_banco_e_meta_por_seller(monkeypatch)
     resposta = cliente.get("/seller", params={"granularidade": "mes", "periodo": "2026-11"})
     assert resposta.status_code == 200
     corpo = resposta.json()
-    assert chamadas == [("seller", [4, 13], date(2026, 11, 1), date(2026, 11, 30))]
+    assert ("seller", [4, 13], date(2026, 11, 1), date(2026, 11, 30)) in chamadas
     assert corpo["periodo"] == {"granularidade": "mes", "inicio": "2026-11-01", "fim": "2026-11-30"}
     assert corpo["avisos"] == []
     assert corpo["sellers"] == [
         {"id_user": "4", "nome": "Duda", "imagem_url": None, "numeros_captados": 0, "numeros_captados_hoje": 0, "meta": 250},
         {"id_user": "13", "nome": "Lucas", "imagem_url": "l.png", "numeros_captados": 10, "numeros_captados_hoje": 6, "meta": 250},
     ]
+
+
+def test_seller_devolve_recordes_de_todo_o_historico(monkeypatch):
+    from app.dominios.funil import rotas as funil_rotas_mod
+
+    monkeypatch.setattr(
+        f"{__name__}._USERS",
+        [
+            *_USERS,
+            {"id": 4, "nome": "Duda", "email": None, "imagem_url": None, "active": True},
+            {"id": 13, "nome": "Lucas", "email": None, "imagem_url": "l.png", "active": True},
+        ],
+    )
+    monkeypatch.setattr(
+        f"{__name__}._USER_CARGOS",
+        [*_USER_CARGOS, {"id_user": 4, "cargo": "seller"}, {"id_user": 13, "cargo": "seller"}],
+    )
+    cliente = _client(monkeypatch)
+    monkeypatch.setattr(
+        fontes_supabase_mod,
+        "ler_metas",
+        lambda: [{"id_user": 13, "cargo": "seller", "metrica": "numeros_captados", "valor_diario": 3}],
+    )
+    chamadas = []
+
+    def ler_metricas(cargo, ids, inicio, fim):
+        chamadas.append((cargo, sorted(ids), inicio, fim))
+        return [
+            {"data": "2026-11-02", "id_user": 13, "metrica": "numeros_captados", "valor": 6},
+            {"data": "2026-11-01", "id_user": 13, "metrica": "numeros_captados", "valor": 4},
+            {"data": "2026-11-02", "id_user": 4, "metrica": "fups", "valor": 50},
+        ]
+
+    monkeypatch.setattr(fontes_supabase_mod, "ler_metricas_do_cargo", ler_metricas)
+    monkeypatch.setattr(funil_rotas_mod, "hoje_sp", lambda: date(2026, 11, 2))
+
+    resposta = cliente.get("/seller", params={"granularidade": "mes", "periodo": "2026-11"})
+    assert resposta.status_code == 200
+    corpo = resposta.json()
+    assert sorted(chamadas) == sorted(
+        [
+            ("seller", [4, 13], date(2026, 11, 1), date(2026, 11, 30)),
+            ("seller", [4, 13], date(2020, 1, 1), date(2026, 11, 2)),
+        ]
+    )
+    assert corpo["recordes"] == {
+        "dia": {"id_user": "13", "valor": 6, "data": "2026-11-02"},
+        "mes": {"id_user": "13", "valor": 10, "mes": "2026-11"},
+    }
+
+
+def test_seller_devolve_ote_100_da_env(monkeypatch):
+    from app.dominios.funil import rotas as funil_rotas_mod
+
+    cliente = _client(monkeypatch)
+    monkeypatch.setattr(
+        funil_rotas_mod, "settings", dataclasses.replace(funil_rotas_mod.settings, ote_100=2000.0)
+    )
+    resposta = cliente.get("/seller", params={"granularidade": "mes", "periodo": "2026-11"})
+    assert resposta.status_code == 200
+    assert resposta.json()["ote_100"] == 2000.0
+
+    monkeypatch.setattr(
+        funil_rotas_mod, "settings", dataclasses.replace(funil_rotas_mod.settings, ote_100=None)
+    )
+    cache.invalidar()
+    corpo = cliente.get("/seller", params={"granularidade": "mes", "periodo": "2026-11"}).json()
+    assert corpo["ote_100"] is None
+
+
+def test_seller_devolve_dias_uteis_com_hoje_inteiro_e_total_dias_mes(monkeypatch):
+    """Previsão de fechamento do ranking: hoje conta como dia inteiro; mês inteiro tem DIAS_MES dias úteis."""
+    from app import periodo as periodo_mod
+    from app.dominios.funil import rotas as funil_rotas_mod
+
+    cliente = _client(monkeypatch)
+    monkeypatch.setattr(periodo_mod, "settings", dataclasses.replace(periodo_mod.settings, dias_mes=22))
+    monkeypatch.setattr(funil_rotas_mod, "hoje_sp", lambda: date(2026, 12, 1))  # terça, 1º dia útil
+    corpo = cliente.get("/seller", params={"granularidade": "mes", "periodo": "2026-12"}).json()
+    assert corpo["dias_uteis"] == {"decorridos": 1, "total": 22}
 
 
 def test_seller_periodo_invalido_400(monkeypatch):
@@ -469,13 +549,14 @@ def test_funil_sdr_200_com_sdrs_e_metricas_do_dashboard(monkeypatch):
     corpo = resposta.json()
     assert set(corpo) == {"periodo", "dias_uteis", "avisos", "metricas_time", "funis", "sdrs", "evento"}
     assert corpo["evento"] is None  # sem Confraria agendada
-    # Geral = soma das 3 origens. Oportunidades = números captados LinkedIn (2) + Instagram (1) do Pipedrive + indicações (1).
+    # Geral = soma das 3 origens. Oportunidades = números captados LinkedIn (2, Pipedrive) + Instagram (0: a conta fake não tem seller) + indicações (1).
+    # Inscritos: entradas no estágio Inscrito do Pipedrive no período, mesmo sem evento.
     assert corpo["funis"]["geral"] == {
-        "numeros_captados": 3, "indicacoes": 1, "oportunidades": 4, "abordados": 1, "respondidos": 0, "inscritos": 1,
+        "numeros_captados": 2, "indicacoes": 1, "oportunidades": 3, "abordados": 1, "respondidos": 0, "inscritos": 1,
     }
-    assert corpo["funis"]["linkedin"]["oportunidades"] == 2
-    assert corpo["funis"]["instagram"]["oportunidades"] == 1
     assert corpo["funis"]["indicacao"]["inscritos"] == 1
+    assert corpo["funis"]["linkedin"]["oportunidades"] == 2
+    assert corpo["funis"]["instagram"]["oportunidades"] == 0
     assert [(s["nome"], s["metricas"]["abordagens"], s["metricas"]["respondidos"], s["metricas"]["indicacoes"], s["metricas"]["inscricoes_realizadas"]) for s in corpo["sdrs"]] == [
         ("Nathan", 0, 0, 0, 3),
         ("Juca", 2, 1, 1, 0),
@@ -513,6 +594,80 @@ def test_funil_sdr_traz_a_proxima_confraria_para_o_velocimetro(monkeypatch):
         "status": "in.(approved,pending,rejected)",
         "and": '(created_at.gte."2026-11-01T03:00:00Z",created_at.lt."2026-12-01T03:00:00Z")',
     }]
+
+
+def _contas_e_metricas_de_seller_fakes(monkeypatch, chamadas: list) -> None:
+    """Contas do Instagram do seller 13 e números captados dele em `vw_metricas` (2 linhas no mesmo dia, uma por conta)."""
+    monkeypatch.setattr(
+        fontes_supabase_mod,
+        "ler_contas_do_canal",
+        lambda canal: [{"id": 1, "nome": "Jacob", "id_seller": 13}, {"id": 2, "nome": "Mary", "id_seller": 13}]
+        if canal == "instagram"
+        else [{"id": 1, "nome": "Alex", "id_seller": 4}],
+    )
+
+    def ler_metricas(cargo, ids, inicio, fim):
+        chamadas.append((cargo, ids, inicio, fim))
+        return [
+            {"data": "2026-11-02", "id_user": 13, "metrica": "numeros_captados", "valor": 5},
+            {"data": "2026-11-02", "id_user": 13, "metrica": "numeros_captados", "valor": 2},
+            {"data": "2026-11-03", "id_user": 13, "metrica": "fups", "valor": 40},
+            {"data": "2026-11-04", "id_user": 13, "metrica": "numeros_captados", "valor": None},
+        ]
+
+    monkeypatch.setattr(fontes_supabase_mod, "ler_metricas_do_cargo", ler_metricas)
+
+
+def test_funil_sdr_instagram_captados_do_ranking_de_seller_e_inscritos_pelo_filtro_de_data_nao_pelo_evento(monkeypatch):
+    client = _client(monkeypatch)
+    chamadas: list = []
+    _contas_e_metricas_de_seller_fakes(monkeypatch, chamadas)
+    periodos_pedidos: list = []
+
+    def pipedrive_fake(inicio, fim):
+        periodos_pedidos.append((inicio, fim))
+        return DadosPipedrive(
+            [Fato("numeros_captados", "instagram", 1, 503, "2026-11-02")],
+            {},
+            [
+                FatoOrigem("inscritos", "linkedin", "2026-11-10"),
+                FatoOrigem("inscritos", "linkedin", "2026-11-11"),
+                FatoOrigem("inscritos", "instagram", "2026-11-12"),
+            ],
+        )
+
+    monkeypatch.setattr(funil_pipedrive_mod, "buscar_pipedrive", pipedrive_fake)
+
+    def query_com_evento(tabela, filtros=None, *a, **kw):
+        if tabela == "events":
+            return [{"id": "e1", "title": "Imersão", "event_date": "2026-12-02T12:00:00", "capacity": 80}]
+        return _fake_query(tabela, filtros, *a, **kw)
+
+    monkeypatch.setattr(fontes_banco_mod, "query", query_com_evento)
+
+    corpo = client.get("/funil-sdr", params={"granularidade": "mes", "periodo": "2026-11"}).json()
+
+    # Mesma fonte do ranking de seller: vw_metricas do seller das contas do Instagram, no período.
+    assert chamadas == [("seller", [13], date(2026, 11, 1), date(2026, 11, 30))]
+    assert corpo["funis"]["instagram"]["numeros_captados"] == 7
+    # Com evento agendado (02/12), os inscritos continuam sendo os do período filtrado (novembro), não os do evento.
+    assert periodos_pedidos == [(date(2026, 11, 1), date(2026, 11, 30))]
+    assert {o: corpo["funis"][o]["inscritos"] for o in ("geral", "linkedin", "instagram", "indicacao")} == {
+        "geral": 3, "linkedin": 2, "instagram": 1, "indicacao": 0,
+    }
+
+
+def test_funil_instagram_total_de_numeros_captados_vem_do_ranking_de_seller(monkeypatch):
+    cliente = _client(monkeypatch)
+    chamadas: list = []
+    _contas_e_metricas_de_seller_fakes(monkeypatch, chamadas)
+
+    corpo = cliente.get("/funil/instagram", params={"granularidade": "mes", "periodo": "2026-11"}).json()
+    assert corpo["numeros_captados_total"] == 7
+    assert chamadas == [("seller", [13], date(2026, 11, 1), date(2026, 11, 30))]
+
+    # LinkedIn continua com o total pela soma das contas: sem total à parte.
+    assert cliente.get("/funil/linkedin", params={"granularidade": "mes", "periodo": "2026-11"}).json()["numeros_captados_total"] is None
 
 
 def test_funil_sdr_no_filtro_de_dia_meta_do_velocimetro_e_o_que_falta_dividido_pelos_dias_ate_o_evento(monkeypatch):
@@ -649,6 +804,53 @@ def test_sdr_200_com_ranking_previsao_e_serie_do_evento(monkeypatch):
     assert corpo["mes_ranking"] == {"inicio": "2026-11-01", "fim": "2026-11-30"}
     assert corpo["janela_meta"] == {"inicio": "2026-11-01", "fim": "2026-11-30"}
     assert corpo["inscritos_sed_mes"] == 0  # o fake do SED não devolve inscrição no período
+
+
+def test_sdr_devolve_ote_100_da_env(monkeypatch):
+    from app.dominios.funil import rotas as rotas_funil_mod
+
+    client = _client(monkeypatch)
+    monkeypatch.setattr(rotas_funil_mod, "hoje_sp", lambda: date(2026, 11, 23))
+    monkeypatch.setattr(rotas_funil_mod, "settings", dataclasses.replace(rotas_funil_mod.settings, ote_100=2000.0))
+    resposta = client.get("/sdr", params={"granularidade": "mes", "periodo": "2026-11"})
+    assert resposta.status_code == 200
+    assert resposta.json()["ote_100"] == 2000.0
+
+
+def test_sdr_devolve_dias_uteis_com_hoje_inteiro_e_total_dias_mes(monkeypatch):
+    from app import periodo as periodo_mod
+    from app.dominios.funil import rotas as rotas_funil_mod
+
+    client = _client(monkeypatch)
+    monkeypatch.setattr(periodo_mod, "settings", dataclasses.replace(periodo_mod.settings, dias_mes=22))
+    monkeypatch.setattr(rotas_funil_mod, "hoje_sp", lambda: date(2026, 11, 23))  # segunda: 16 dias úteis até ela, contando ela inteira
+    corpo = client.get("/sdr", params={"granularidade": "mes", "periodo": "2026-11"}).json()
+    assert corpo["dias_uteis"] == {"decorridos": 16, "total": 22}
+
+
+def test_sdr_devolve_recordes_de_todo_o_historico(monkeypatch):
+    from app.dominios.funil import rotas as rotas_funil_mod
+
+    cliente = _client(monkeypatch)
+    chamadas = []
+
+    def query_espia(tabela, filtros=None, *a, **kw):
+        chamadas.append((tabela, filtros))
+        return _fake_query(tabela, filtros, *a, **kw)
+
+    monkeypatch.setattr(fontes_banco_mod, "query", query_espia)
+    monkeypatch.setattr(rotas_funil_mod, "hoje_sp", lambda: date(2026, 11, 23))
+
+    resposta = cliente.get("/sdr", params={"granularidade": "mes", "periodo": "2026-11"})
+    assert resposta.status_code == 200
+    assert any(
+        tabela == "metricas_funil_sdr" and filtros["and"] == "(data.gte.2020-01-01,data.lte.2026-11-23)"
+        for tabela, filtros in chamadas
+    )
+    assert resposta.json()["recordes"] == {
+        "dia": {"id_user": "9", "valor": 3, "data": "2026-11-03"},
+        "mes": {"id_user": "9", "valor": 3, "mes": "2026-11"},
+    }
 
 
 def test_sdr_nao_consulta_o_pipedrive_e_ranking_nao_tem_negocios(monkeypatch):
