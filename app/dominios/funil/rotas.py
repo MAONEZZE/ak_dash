@@ -369,26 +369,27 @@ def get_pagina_seller(
     iniciar_registro_de_falhas()
     p = _resolver_periodo_ou_400(granularidade, periodo)
     hoje = hoje_sp()
-    pessoas, metas = em_paralelo(
+    ttl = settings.cache_ttl_metricas_segundos
+    pessoas, metas, contas_linkedin, contas_instagram, negocios = em_paralelo(
         lambda: obter_ou_calcular("pessoas:ativas", settings.cache_ttl_pessoas_segundos, listar_ativas),
-        lambda: obter_ou_calcular("metas", settings.cache_ttl_metricas_segundos, buscar_metas),
+        lambda: obter_ou_calcular("metas", ttl, buscar_metas),
+        lambda: supabase.ler_contas_do_canal("linkedin"),
+        lambda: supabase.ler_contas_do_canal("instagram"),
+        # Uma busca só (todo o histórico) serve o período e os recordes.
+        lambda: obter_ou_calcular(
+            f"pipedrive:criados:{INICIO_HISTORICO}", ttl, lambda: seller.buscar_negocios_criados(INICIO_HISTORICO)
+        ),
     )
     sellers = sorted(
         ({"id": int(x.id), "nome": x.nome, "imagem_url": x.imagem_url} for x in pessoas if x.cargo == "seller"),
         key=lambda s: s["id"],
     )
-    # Números captados vêm do banco (metricas_sellers, preenchida da aba do seller na planilha), não do Pipedrive.
+    # Números captados = negócios do Pipedrive criados no período com PROSP_LINKEDIN/PROSP_INSTA (ver seller.py).
     ids = [s["id"] for s in sellers]
-    linhas = supabase.ler_metricas_do_cargo("seller", ids, p.inicio, p.fim) if ids else []
-    historico = obter_ou_calcular(
-        f"pagina-seller:historico:{hoje}", settings.cache_ttl_metricas_segundos,
-        lambda: supabase.ler_metricas_do_cargo("seller", ids, INICIO_HISTORICO, hoje),
-    ) if ids else []
-    valores = [
-        (int(r["id_user"]), str(r["data"])[:10], r["valor"])
-        for r in historico
-        if r.get("metrica") == "numeros_captados"
-    ]
+    por_etiqueta = seller.sellers_por_etiqueta({"linkedin": contas_linkedin, "instagram": contas_instagram})
+    historico = seller.linhas_de_negocios(negocios, por_etiqueta)
+    linhas = [r for r in historico if p.inicio.isoformat() <= r["data"] <= p.fim.isoformat()]
+    valores = [(r["id_user"], r["data"], r["valor"]) for r in historico if r["data"] <= hoje.isoformat()]
     return {
         **seller.montar_resposta_pagina_seller(p, sellers, linhas, metas, hoje),
         "recordes": recordes(valores, ids),

@@ -1,14 +1,53 @@
-"""Página Seller: Números Captados do mês por seller, lidos do banco (metricas_sellers via vw_metricas), sem Pipedrive.
+"""Página Seller: Números Captados por seller, lidos do Pipedrive.
 
-`metricas_sellers` é preenchida pelo WorkerFunil a partir da aba do seller na planilha do funil (ex.: aba "Lucas"
-da planilha do Instagram). A meta é a do cadastro `metas` (seller, numeros_captados) × dias úteis do período.
+Número captado = negócio criado (add_time, dia em SP) com a etiqueta de negócio PROSP_LINKEDIN ou PROSP_INSTA.
+Cada etiqueta conta para o seller dono das contas do canal (`contas_funil.id_seller`: LinkedIn → Duda,
+Instagram → Lucas). A meta é a do cadastro `metas` (seller, numeros_captados) × dias úteis do período.
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, time
 
+from app.config import settings
+from app.fontes import pipedrive as api
 from app.metas import Metas
-from app.periodo import Periodo
+from app.periodo import TZ_SP, Periodo
+
+
+def buscar_negocios_criados(desde: date) -> list[dict]:
+    """Negócios criados a partir de `desde` (SP). Pipedrive fora do ar: [] + aviso 'pipedrive'."""
+    inicio = datetime.combine(desde, time.min, tzinfo=TZ_SP)
+    return api.ou_vazio(
+        lambda: api.negocios_criados_desde(inicio), [], "Pipedrive indisponível — números captados do seller zerados"
+    )
+
+
+def sellers_por_etiqueta(contas_por_canal: dict[str, list[dict]]) -> dict[int, set[int]]:
+    """Id da etiqueta de negócio do canal → ids dos sellers donos das contas do canal."""
+    etiquetas = {
+        "linkedin": settings.pipe_id_etiqueta_negocio_linkedin,
+        "instagram": settings.pipe_id_etiqueta_negocio_instagram,
+    }
+    resultado: dict[int, set[int]] = {}
+    for canal, etiqueta in etiquetas.items():
+        ids = {int(c["id_seller"]) for c in contas_por_canal.get(canal, []) if c.get("id_seller") is not None}
+        if etiqueta is not None and ids:
+            resultado.setdefault(etiqueta, set()).update(ids)
+    return resultado
+
+
+def linhas_de_negocios(negocios: list[dict], por_etiqueta: dict[int, set[int]]) -> list[dict]:
+    """Linhas no formato de `vw_metricas` (`data` em SP, `id_user`, `metrica`, `valor`=1): uma por negócio e seller."""
+    linhas = []
+    for n in negocios:
+        if not n.get("add_time"):
+            continue
+        data = datetime.fromisoformat(n["add_time"].replace("Z", "+00:00")).astimezone(TZ_SP).date().isoformat()
+        ids: set[int] = set()
+        for etiqueta in n.get("label_ids") or []:
+            ids |= por_etiqueta.get(etiqueta, set())
+        linhas += [{"data": data, "id_user": i, "metrica": "numeros_captados", "valor": 1} for i in sorted(ids)]
+    return linhas
 
 
 def montar_resposta_pagina_seller(
