@@ -87,3 +87,18 @@ def test_buscar_negocios_criados_com_pipedrive_fora_do_ar_devolve_vazio(monkeypa
     monkeypatch.setattr(api, "negocios_criados_desde", fora_do_ar)
     monkeypatch.setattr(api.banco, "registrar_falha", lambda tabela: None)
     assert seller.buscar_negocios_criados(date(2026, 12, 1)) == []
+
+
+def test_linhas_de_negocios_ignora_negocios_importados():
+    """Importação em massa (origin "Import") não é captação: 172 negócios importados num dia viravam recorde diário."""
+    por_etiqueta = {10: {4}}
+    negocios = [
+        {"add_time": "2026-01-27T04:23:43Z", "label_ids": [10], "origin": "Import"},
+        {"add_time": "2026-01-27T04:23:44Z", "label_ids": [10], "origin": "Import"},
+        {"add_time": "2026-12-03T14:00:00Z", "label_ids": [10], "origin": "ManuallyCreated"},
+        {"add_time": "2026-12-03T15:00:00Z", "label_ids": [10], "origin": "API"},
+    ]
+    assert seller.linhas_de_negocios(negocios, por_etiqueta) == [
+        {"data": "2026-12-03", "id_user": 4, "metrica": "numeros_captados", "valor": 1},
+        {"data": "2026-12-03", "id_user": 4, "metrica": "numeros_captados", "valor": 1},
+    ]

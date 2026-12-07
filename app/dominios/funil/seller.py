@@ -13,6 +13,9 @@ from app.fontes import pipedrive as api
 from app.metas import Metas
 from app.periodo import TZ_SP, Periodo
 
+# `origin` do negócio no Pipedrive quando veio de importação de planilha.
+ORIGEM_IMPORTACAO = "Import"
+
 
 def buscar_negocios_criados(desde: date) -> list[dict]:
     """Negócios criados a partir de `desde` (SP). Pipedrive fora do ar: [] + aviso 'pipedrive'."""
@@ -37,10 +40,11 @@ def sellers_por_etiqueta(contas_por_canal: dict[str, list[dict]]) -> dict[int, s
 
 
 def linhas_de_negocios(negocios: list[dict], por_etiqueta: dict[int, set[int]]) -> list[dict]:
-    """Linhas no formato de `vw_metricas` (`data` em SP, `id_user`, `metrica`, `valor`=1): uma por negócio e seller."""
+    """Linhas no formato de `vw_metricas` (`data` em SP, `id_user`, `metrica`, `valor`=1): uma por negócio e seller.
+    Negócio importado (origin "Import") não conta: a importação em massa não é captação do dia."""
     linhas = []
     for n in negocios:
-        if not n.get("add_time"):
+        if not n.get("add_time") or n.get("origin") == ORIGEM_IMPORTACAO:
             continue
         data = datetime.fromisoformat(n["add_time"].replace("Z", "+00:00")).astimezone(TZ_SP).date().isoformat()
         ids: set[int] = set()
