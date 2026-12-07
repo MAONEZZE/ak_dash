@@ -563,7 +563,6 @@ class WorkerLogs(Worker):
 INICIO_HISTORICO_PIPEDRIVE = datetime(2026, 1, 1, tzinfo=TZ_SP)
 # O cursor volta essa margem a cada ciclo: negócio atualizado enquanto o ciclo anterior rodava não escapa.
 MARGEM_CURSOR_PIPEDRIVE = timedelta(minutes=5)
-INTERVALO_PIPEDRIVE_SEGUNDOS = 60.0
 LOTE_PIPEDRIVE = 100  # negócios gravados por vez: o preenchimento inicial salva o progresso aos poucos
 CONCORRENCIA_HISTORICO = 4  # chamadas de histórico ao mesmo tempo (limite do Pipedrive: 120 a cada 2s)
 
@@ -672,7 +671,7 @@ def iniciar(config: Settings) -> threading.Event:
     if config.pipe_token and config.pipe_base_url_v1 and config.pipe_base_url_v2 and config.supabase_url and config.supabase_service_key:
         pipedrive = WorkerPipedrive()
         ATIVOS.append(pipedrive)
-        threading.Thread(target=pipedrive.rodar, args=(parar, INTERVALO_PIPEDRIVE_SEGUNDOS), name="worker-pipedrive", daemon=True).start()
+        threading.Thread(target=pipedrive.rodar, args=(parar, config.worker_pipedrive_intervalo_segundos), name="worker-pipedrive", daemon=True).start()
     if not config.google_service_account_json:
         motivo = "GOOGLE_SERVICE_ACCOUNT_JSON ausente ou ilegível no .env"
     elif not (config.supabase_url and config.supabase_service_key):
