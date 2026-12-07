@@ -9,6 +9,7 @@ def test_workers_desligados_por_padrao(monkeypatch):
     for nome in (
         "WORKERS_ATIVOS",
         "WORKER_INTERVALO_SEGUNDOS",
+        "WORKER_PIPEDRIVE_INTERVALO_SEGUNDOS",
         "GOOGLE_SERVICE_ACCOUNT_JSON",
         "PLANILHA_SDRS_ID",
         "PLANILHA_CLOSERS_ID",
@@ -21,6 +22,7 @@ def test_workers_desligados_por_padrao(monkeypatch):
 
     assert s.workers_ativos is False
     assert s.worker_intervalo_segundos == 5.0
+    assert s.worker_pipedrive_intervalo_segundos == 60.0
     assert s.google_service_account_json is None
     assert s.planilha_sdrs_id is None
     assert s.planilha_closers_id is None
@@ -31,6 +33,7 @@ def test_workers_desligados_por_padrao(monkeypatch):
 def test_settings_le_envs_dos_workers(monkeypatch):
     monkeypatch.setenv("WORKERS_ATIVOS", " TRUE ")
     monkeypatch.setenv("WORKER_INTERVALO_SEGUNDOS", "2.5")
+    monkeypatch.setenv("WORKER_PIPEDRIVE_INTERVALO_SEGUNDOS", "90")
     monkeypatch.setenv("GOOGLE_SERVICE_ACCOUNT_JSON", '{"type": "service_account"}')
     monkeypatch.setenv("PLANILHA_FUNIL_LINKEDIN_ID", "abc")
     monkeypatch.setenv("PLANILHA_FUNIL_INSTAGRAM_ID", "")
@@ -41,6 +44,7 @@ def test_settings_le_envs_dos_workers(monkeypatch):
 
     assert s.workers_ativos is True
     assert s.worker_intervalo_segundos == 2.5
+    assert s.worker_pipedrive_intervalo_segundos == 90.0
     assert s.google_service_account_json == '{"type": "service_account"}'
     assert s.planilha_funil_linkedin_id == "abc"
     assert s.planilha_funil_instagram_id is None

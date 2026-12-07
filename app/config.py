@@ -72,6 +72,10 @@ class Settings:
     worker_intervalo_segundos: float = field(
         default_factory=lambda: float(os.getenv("WORKER_INTERVALO_SEGUNDOS", "5"))
     )
+    # Worker do Pipedrive: intervalo próprio, mais longo, por causa do limite de requisições da API.
+    worker_pipedrive_intervalo_segundos: float = field(
+        default_factory=lambda: float(os.getenv("WORKER_PIPEDRIVE_INTERVALO_SEGUNDOS", "60"))
+    )
     # Expediente (America/Sao_Paulo) — base de "Horas restantes" da aba Dashboard.
     expediente_inicio: time = field(
         default_factory=lambda: time.fromisoformat(os.getenv("EXPEDIENTE_INICIO", "10:00"))
