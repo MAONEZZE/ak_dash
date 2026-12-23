@@ -170,11 +170,11 @@ def ler_logs(colunas: str) -> list[dict]:
 
 
 def gravar_logs(linhas: list[dict]) -> None:
-    banco.upsert("logs_pipedrive", linhas, on_conflict="chave")
+    postgres.upsert("logs_pipedrive", linhas, on_conflict="chave")
 
 
 def apagar_logs(chaves: list[str]) -> None:
-    banco.apagar("logs_pipedrive", {"chave": f"in.({','.join(chaves)})"})
+    postgres.executar("delete from logs_pipedrive where chave = any(%s)", [chaves])
 
 
 def ler_negocios_pipedrive() -> list[dict]:

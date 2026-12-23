@@ -327,3 +327,26 @@ def test_escritas_das_notas_do_financeiro(banco_teste):
 
     notas = postgres.consultar("select linha, valor_pago from notas_financeiro", tabela="notas_financeiro")
     assert notas == [{"linha": 6, "valor_pago": 250.0}]
+
+
+def test_escritas_dos_logs(banco_teste):
+    banco_teste("users", [{"id": 1, "nome": "Juca", "active": True}])
+
+    def log(chave, ocorrencias=1):
+        return {
+            "chave": chave,
+            "id_user": 1,
+            "data": "2026-11-01",
+            "hora": "10:00:00",
+            "usuario_acao": "Juca",
+            "atividade": "Indicações",
+            "cliente_nome": "Bia",
+            "ocorrencias": ocorrencias,
+        }
+
+    supabase.gravar_logs([log("k1"), log("k2"), log("k3")])
+    supabase.gravar_logs([log("k2", ocorrencias=2)])
+    supabase.apagar_logs(["k1", "k3"])
+
+    logs = postgres.consultar("select chave, ocorrencias from logs_pipedrive", tabela="logs_pipedrive")
+    assert logs == [{"chave": "k2", "ocorrencias": 2}]
