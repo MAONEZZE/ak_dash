@@ -12,6 +12,22 @@ def buscar_login(email: str) -> dict | None:
     return linhas[0] if linhas else None
 
 
+def gravar_usuario(email: str, senha_hash: str) -> None:
+    postgres.executar(
+        "insert into usuarios_login (email, senha_hash) values (%s, %s) "
+        "on conflict (email) do update set senha_hash = excluded.senha_hash",
+        [email.strip().lower(), senha_hash],
+    )
+
+
+def remover_usuario(email: str) -> bool:
+    linhas = postgres.executar(
+        "delete from usuarios_login where email = %s returning id",
+        [email.strip().lower()],
+    )
+    return bool(linhas)
+
+
 def criar_sessao(id_usuario: int, refresh_hash: str) -> None:
     postgres.executar(
         "insert into sessoes_login (id_usuario, refresh_hash) values (%s, %s)",

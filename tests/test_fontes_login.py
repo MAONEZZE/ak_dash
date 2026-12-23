@@ -27,3 +27,20 @@ def test_sessao_criada_trocada_e_apagada_pelo_hash(banco_teste):
     assert segunda is None
     assert depois_de_apagar is None
     assert postgres.consultar("select * from sessoes_login", tabela="sessoes_login") == []
+
+
+def test_gravar_e_remover_usuario(banco_teste):
+    login.gravar_usuario("Pessoa@Akeel.com.br", "hashA")
+    login.gravar_usuario("pessoa@akeel.com.br", "hashB")
+
+    usuarios = postgres.consultar("select * from usuarios_login", tabela="usuarios_login")
+    assert len(usuarios) == 1
+    assert usuarios[0]["senha_hash"] == "hashB"
+
+    u = login.buscar_login("pessoa@akeel.com.br")["id"]
+    login.criar_sessao(u, "h1")
+
+    assert login.remover_usuario("pessoa@akeel.com.br") is True
+    assert postgres.consultar("select * from usuarios_login", tabela="usuarios_login") == []
+    assert postgres.consultar("select * from sessoes_login", tabela="sessoes_login") == []
+    assert login.remover_usuario("x@y.z") is False
