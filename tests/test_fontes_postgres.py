@@ -1,3 +1,5 @@
+import psycopg
+
 from app.fontes import banco, postgres
 
 
@@ -40,3 +42,26 @@ def test_consultar_com_erro_devolve_vazio_e_avisa_a_tabela(banco_teste):
     assert linhas == []
     assert banco.falhas_na_thread() == antes + 1
     assert banco.tabelas_com_falha() == ["tabela_que_nao_existe"]
+
+
+def test_erro_de_conexao_isolado_tenta_de_novo_e_devolve_o_dado(monkeypatch):
+    chamadas = []
+
+    def falso(sql, params):
+        chamadas.append(sql)
+        if len(chamadas) == 1:
+            raise psycopg.OperationalError("caiu")
+        return [{"id": 1}]
+
+    monkeypatch.setattr(postgres, "_executar_uma_vez", falso)
+
+    assert postgres.consultar("select 1", [], tabela="users") == [{"id": 1}]
+    assert len(chamadas) == 2
+
+    def sempre_cai(sql, params):
+        raise psycopg.OperationalError("caiu")
+
+    banco.iniciar_registro_de_falhas()
+    monkeypatch.setattr(postgres, "_executar_uma_vez", sempre_cai)
+
+    assert postgres.consultar("select 1", [], tabela="users") == []

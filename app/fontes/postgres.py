@@ -53,12 +53,33 @@ def _para_json(valor: Any) -> Any:
     return valor
 
 
+_TENTATIVAS = 2
+
+
+def _executar_uma_vez(sql: str, params: Sequence[Any]) -> list[dict]:
+    with _obter_pool().connection() as conn:
+        cur = conn.execute(sql, params)
+        if cur.description is None:
+            return []
+        linhas = cur.fetchall()
+    return [{coluna: _para_json(valor) for coluna, valor in linha.items()} for linha in linhas]
+
+
+def _com_nova_tentativa(sql: str, params: Sequence[Any]) -> list[dict]:
+    for tentativa in range(1, _TENTATIVAS + 1):
+        try:
+            return _executar_uma_vez(sql, params)
+        except psycopg.OperationalError:
+            if tentativa == _TENTATIVAS:
+                raise
+            logger.info("Consulta Postgres falhou na tentativa %d — tentando de novo", tentativa)
+    raise AssertionError("inalcançável")
+
+
 def consultar(sql: str, params: Sequence[Any] = (), *, tabela: str) -> list[dict]:
     try:
-        with _obter_pool().connection() as conn:
-            linhas = conn.execute(sql, params).fetchall()
+        return _com_nova_tentativa(sql, params)
     except (psycopg.Error, RuntimeError):
         logger.warning("Consulta Postgres à tabela '%s' falhou — degradando para vazio", tabela, exc_info=True)
         banco.registrar_falha(tabela)
         return []
-    return [{coluna: _para_json(valor) for coluna, valor in linha.items()} for linha in linhas]
