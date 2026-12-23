@@ -1,4 +1,4 @@
-from app.fontes import postgres
+from app.fontes import banco, postgres
 
 
 def test_consultar_devolve_linhas_no_formato_do_postgrest(banco_teste):
@@ -29,3 +29,14 @@ def test_consultar_devolve_linhas_no_formato_do_postgrest(banco_teste):
     assert isinstance(linhas[0]["criado_em"], str)
 
     assert postgres.consultar("select nome from users", [], tabela="users") == [{"nome": "Juca"}]
+
+
+def test_consultar_com_erro_devolve_vazio_e_avisa_a_tabela(banco_teste):
+    banco.iniciar_registro_de_falhas()
+    antes = banco.falhas_na_thread()
+
+    linhas = postgres.consultar("select * from tabela_que_nao_existe", [], tabela="tabela_que_nao_existe")
+
+    assert linhas == []
+    assert banco.falhas_na_thread() == antes + 1
+    assert banco.tabelas_com_falha() == ["tabela_que_nao_existe"]

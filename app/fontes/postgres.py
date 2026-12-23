@@ -1,14 +1,19 @@
 """Postgres próprio do dash (DB_CONNECTION, schema DB_SCHEMA) via psycopg + pool. Leitura degrada para [] com aviso fonte_indisponivel:<tabela>; escrita levanta erro."""
 from __future__ import annotations
 
+import logging
 from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Any, Sequence
 
+import psycopg
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
 from app.config import settings
+from app.fontes import banco
+
+logger = logging.getLogger(__name__)
 
 _pool: ConnectionPool | None = None
 
@@ -49,6 +54,11 @@ def _para_json(valor: Any) -> Any:
 
 
 def consultar(sql: str, params: Sequence[Any] = (), *, tabela: str) -> list[dict]:
-    with _obter_pool().connection() as conn:
-        linhas = conn.execute(sql, params).fetchall()
+    try:
+        with _obter_pool().connection() as conn:
+            linhas = conn.execute(sql, params).fetchall()
+    except (psycopg.Error, RuntimeError):
+        logger.warning("Consulta Postgres à tabela '%s' falhou — degradando para vazio", tabela, exc_info=True)
+        banco.registrar_falha(tabela)
+        return []
     return [{coluna: _para_json(valor) for coluna, valor in linha.items()} for linha in linhas]
