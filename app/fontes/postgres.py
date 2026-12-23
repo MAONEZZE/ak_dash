@@ -57,7 +57,7 @@ def _para_json(valor: Any) -> Any:
 _TENTATIVAS = 2
 
 
-def _executar_uma_vez(sql: str, params: Sequence[Any]) -> list[dict]:
+def _executar_uma_vez(sql: str | sql.Composable, params: Sequence[Any]) -> list[dict]:
     with _obter_pool().connection() as conn:
         cur = conn.execute(sql, params)
         if cur.description is None:
@@ -66,7 +66,7 @@ def _executar_uma_vez(sql: str, params: Sequence[Any]) -> list[dict]:
     return [{coluna: _para_json(valor) for coluna, valor in linha.items()} for linha in linhas]
 
 
-def _com_nova_tentativa(sql: str, params: Sequence[Any]) -> list[dict]:
+def _com_nova_tentativa(sql: str | sql.Composable, params: Sequence[Any]) -> list[dict]:
     for tentativa in range(1, _TENTATIVAS + 1):
         try:
             return _executar_uma_vez(sql, params)
@@ -77,7 +77,7 @@ def _com_nova_tentativa(sql: str, params: Sequence[Any]) -> list[dict]:
     raise AssertionError("inalcançável")
 
 
-def consultar(sql: str, params: Sequence[Any] = (), *, tabela: str) -> list[dict]:
+def consultar(sql: str | sql.Composable, params: Sequence[Any] = (), *, tabela: str) -> list[dict]:
     try:
         return _com_nova_tentativa(sql, params)
     except (psycopg.Error, RuntimeError):

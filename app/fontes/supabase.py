@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
+from psycopg import sql
+
 from app.fontes import banco, postgres
 from app.planilhas import COLUNAS_POR_TABELA
 
@@ -29,10 +31,10 @@ def ler_metricas_do_cargo(cargo: str, ids: list[int], inicio: date, fim: date) -
 
 
 def ler_logs_do_periodo(inicio: date, fim: date) -> list[dict]:
-    return banco.query(
-        "logs_pipedrive",
-        {"and": f"(data.gte.{inicio.isoformat()},data.lte.{fim.isoformat()})"},
-        colunas="data,hora,usuario_acao,atividade,cliente_nome",
+    return postgres.consultar(
+        "select data, hora, usuario_acao, atividade, cliente_nome from logs_pipedrive where data >= %s and data <= %s",
+        [inicio, fim],
+        tabela="logs_pipedrive",
     )
 
 
@@ -137,7 +139,10 @@ def apagar_notas_financeiro(mes: str, linhas: list[int]) -> None:
 
 
 def ler_logs(colunas: str) -> list[dict]:
-    return banco.query("logs_pipedrive", {}, colunas=colunas)
+    consulta = sql.SQL("select {} from logs_pipedrive").format(
+        sql.SQL(", ").join(sql.Identifier(c.strip()) for c in colunas.split(","))
+    )
+    return postgres.consultar(consulta, tabela="logs_pipedrive")
 
 
 def gravar_logs(linhas: list[dict]) -> None:
