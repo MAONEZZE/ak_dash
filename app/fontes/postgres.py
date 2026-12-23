@@ -83,3 +83,7 @@ def consultar(sql: str, params: Sequence[Any] = (), *, tabela: str) -> list[dict
         logger.warning("Consulta Postgres à tabela '%s' falhou — degradando para vazio", tabela, exc_info=True)
         banco.registrar_falha(tabela)
         return []
+
+
+def executar(sql: str, params: Sequence[Any] = ()) -> list[dict]:
+    return _com_nova_tentativa(sql, params)

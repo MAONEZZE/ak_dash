@@ -1,3 +1,4 @@
+import pytest
 import psycopg
 
 from app.fontes import banco, postgres
@@ -42,6 +43,16 @@ def test_consultar_com_erro_devolve_vazio_e_avisa_a_tabela(banco_teste):
     assert linhas == []
     assert banco.falhas_na_thread() == antes + 1
     assert banco.tabelas_com_falha() == ["tabela_que_nao_existe"]
+
+
+def test_executar_grava_devolve_returning_e_levanta_erro(banco_teste):
+    linhas = postgres.executar("insert into cargos (cargo) values (%s) returning cargo", ["sdr"])
+
+    assert linhas == [{"cargo": "sdr"}]
+    assert postgres.consultar("select cargo from cargos", [], tabela="cargos") == [{"cargo": "sdr"}]
+
+    with pytest.raises(psycopg.Error):
+        postgres.executar("insert into tabela_que_nao_existe values (1)", [])
 
 
 def test_erro_de_conexao_isolado_tenta_de_novo_e_devolve_o_dado(monkeypatch):
