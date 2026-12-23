@@ -20,14 +20,11 @@ def ler_metas() -> list[dict]:
 
 
 def ler_metricas_do_cargo(cargo: str, ids: list[int], inicio: date, fim: date) -> list[dict]:
-    return banco.query(
-        "vw_metricas",
-        {
-            "id_user": f"in.({','.join(str(i) for i in ids)})",
-            "and": f"(data.gte.{inicio.isoformat()},data.lte.{fim.isoformat()})",
-            "cargo": f"eq.{cargo}",
-        },
-        colunas="data,id_user,metrica,valor,conta",
+    return postgres.consultar(
+        "select data, id_user, metrica, valor, conta from vw_metricas"
+        " where id_user = any(%s) and data >= %s and data <= %s and cargo = %s",
+        [ids, inicio, fim, cargo],
+        tabela="vw_metricas",
     )
 
 

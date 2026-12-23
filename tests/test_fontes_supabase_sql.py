@@ -1,3 +1,5 @@
+from datetime import date
+
 from app.fontes import supabase
 
 
@@ -36,3 +38,37 @@ def test_leituras_de_pessoas_cargos_e_metas(banco_teste):
 
     assert supabase.ler_ids_com_cargo("sdr") == [{"id_user": 1}]
     assert supabase.ler_metas_do_cargo("seller") == [{"id_user": 2, "metrica": "fups", "valor_diario": 3}]
+
+
+def test_ler_metricas_do_cargo_filtra_cargo_pessoas_e_periodo(banco_teste):
+    banco_teste("cargos", [{"cargo": "sdr"}])
+    banco_teste(
+        "users",
+        [
+            {"id": 9, "nome": "Ana"},
+            {"id": 14, "nome": "Bia"},
+            {"id": 20, "nome": "Carla"},
+        ],
+    )
+    banco_teste(
+        "user_cargos",
+        [{"id_user": 9, "cargo": "sdr"}, {"id_user": 14, "cargo": "sdr"}, {"id_user": 20, "cargo": "sdr"}],
+    )
+    banco_teste(
+        "metricas_sdrs",
+        [
+            {"id_user": 9, "data": "2026-10-31", "key_data_ref_user": "9-2026-10-31", "ligacoes_efetuadas": 1},
+            {"id_user": 9, "data": "2026-11-01", "key_data_ref_user": "9-2026-11-01", "ligacoes_efetuadas": 2, "indicacoes": 3},
+            {"id_user": 14, "data": "2026-11-30", "key_data_ref_user": "14-2026-11-30", "reunioes_agendadas": 4},
+            {"id_user": 20, "data": "2026-11-15", "key_data_ref_user": "20-2026-11-15", "ligacoes_efetuadas": 5},
+        ],
+    )
+
+    linhas = supabase.ler_metricas_do_cargo("sdr", [9, 14], date(2026, 11, 1), date(2026, 11, 30))
+
+    assert all(set(l) == {"data", "id_user", "metrica", "valor", "conta"} for l in linhas)
+    assert sorted(linhas, key=lambda l: (l["data"], l["id_user"], l["metrica"])) == [
+        {"data": "2026-11-01", "id_user": 9, "metrica": "indicacoes", "valor": 3, "conta": None},
+        {"data": "2026-11-01", "id_user": 9, "metrica": "ligacoes_efetuadas", "valor": 2, "conta": None},
+        {"data": "2026-11-30", "id_user": 14, "metrica": "reunioes_agendadas", "valor": 4, "conta": None},
+    ]
