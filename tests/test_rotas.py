@@ -1237,3 +1237,26 @@ def test_funil_evento_parametro_invalido_400(monkeypatch):
     periodo_invalido = client.get("/funil-evento", params={"granularidade": "mes", "periodo": "xx"})
     assert evento_invalido.status_code == 400
     assert periodo_invalido.status_code == 400
+
+
+def test_sdr_oportunidades_devolve_a_lista_de_hoje_e_o_relogio_do_servidor(monkeypatch):
+    from app.dominios.funil import oportunidades as oportunidades_mod
+    from app.dominios.funil import rotas as rotas_funil_mod
+
+    client = _client(monkeypatch)
+    monkeypatch.setattr(rotas_funil_mod, "hoje_sp", lambda: date(2026, 12, 18))
+    dias = []
+    linha = {"id": "1", "nome": "Ana", "telefone": "11 9", "origem": "linkedin", "criado_em": "2026-12-18T09:00:00-03:00"}
+
+    def falsa(hoje):
+        dias.append(hoje)
+        return [linha]
+
+    monkeypatch.setattr(oportunidades_mod, "buscar_oportunidades_do_dia", falsa)
+    resposta = client.get("/sdr/oportunidades")
+    assert resposta.status_code == 200
+    corpo = resposta.json()
+    assert corpo["oportunidades"] == [linha]
+    assert corpo["avisos"] == []
+    assert "agora" in corpo
+    assert dias == [date(2026, 12, 18)]

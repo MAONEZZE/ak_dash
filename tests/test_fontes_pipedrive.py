@@ -289,3 +289,12 @@ def test_mudancas_de_estagio_pagina_filtra_stage_id_e_espera_no_limite_de_taxa(m
     assert esperas == [pipedrive.ESPERA_429_SEGUNDOS]
     assert [c[0] for c in chamadas] == ["https://x.pipedrive.com/api/v1/deals/13/flow"] * 3
     assert [c[1]["start"] for c in chamadas] == ["0", "0", "500"]
+
+
+def test_pessoas_por_id_devolve_o_registro_inteiro(monkeypatch):
+    def _get(url, params=None, headers=None, **kwargs):
+        ids = params["ids"].split(",")
+        return _resposta({"data": [{"id": int(i), "name": f"P{i}", "phones": []} for i in ids], "additional_data": {}})
+
+    monkeypatch.setattr(pipedrive.httpx, "get", _get)
+    assert pipedrive.pessoas_por_id([3, 3, 4]) == {3: {"id": 3, "name": "P3", "phones": []}, 4: {"id": 4, "name": "P4", "phones": []}}

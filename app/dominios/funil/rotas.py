@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from app.auth import exigir_usuario
 from app.cache import obter_ou_calcular
 from app.config import donos_sdr, etiqueta_pessoa, settings
-from app.dominios.funil import evento as funil_evento, pipedrive, sdr, seller
+from app.dominios.funil import evento as funil_evento, oportunidades, pipedrive, sdr, seller
 from app.dominios.funil.banco import buscar_contas
 from app.dominios.funil.recordes import INICIO_HISTORICO, recordes
 from app.dominios.geral.banco import (
@@ -31,6 +31,9 @@ from app.planilhas import COLUNAS_POR_TABELA, normalizar
 STATUS_INSCRICOES_SED = ("approved", "pending", "rejected")
 
 router = APIRouter(tags=["funil"])
+
+# Oportunidades do dia na /sdr: cache curto, porque o temporizador de cada lead é de 5 minutos.
+TTL_OPORTUNIDADES_SEGUNDOS = 20
 
 CANAIS = ("linkedin", "instagram")
 
@@ -356,6 +359,22 @@ def get_pagina_sdr(
         # Previsão de fechamento do ranking: hoje conta inteiro; mês inteiro = DIAS_MES.
         "dias_uteis": dias_uteis_meta(p.inicio, p.fim, hoje),
         "ote_100": settings.ote_100,
+        "avisos": [f"fonte_indisponivel:{t}" for t in tabelas_com_falha()],
+    }
+
+
+@router.get("/sdr/oportunidades")
+def get_oportunidades_sdr(_usuario: dict = Depends(exigir_usuario)) -> dict:
+    """2ª página do card do ranking da /sdr: oportunidades novas de hoje (LinkedIn e Instagram) no Pipedrive. Sem filtro: é sempre hoje."""
+    iniciar_registro_de_falhas()
+    hoje = hoje_sp()
+    lista = obter_ou_calcular(
+        f"sdr:oportunidades:{hoje}", TTL_OPORTUNIDADES_SEGUNDOS, lambda: oportunidades.buscar_oportunidades_do_dia(hoje)
+    )
+    return {
+        # Relógio do servidor: o front corrige o relógio da TV antes de contar os 5 minutos.
+        "agora": datetime.now(TZ_SP).isoformat(),
+        "oportunidades": lista,
         "avisos": [f"fonte_indisponivel:{t}" for t in tabelas_com_falha()],
     }
 
