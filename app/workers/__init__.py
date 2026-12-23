@@ -668,14 +668,14 @@ def iniciar(config: Settings) -> threading.Event:
     if not config.workers_ativos:
         return parar
     # O worker do Pipedrive não depende das planilhas: sobe mesmo sem a conta de serviço do Google.
-    if config.pipe_token and config.pipe_base_url_v1 and config.pipe_base_url_v2 and config.supabase_url and config.supabase_service_key:
+    if config.pipe_token and config.pipe_base_url_v1 and config.pipe_base_url_v2 and config.db_connection:
         pipedrive = WorkerPipedrive()
         ATIVOS.append(pipedrive)
         threading.Thread(target=pipedrive.rodar, args=(parar, config.worker_pipedrive_intervalo_segundos), name="worker-pipedrive", daemon=True).start()
     if not config.google_service_account_json:
         motivo = "GOOGLE_SERVICE_ACCOUNT_JSON ausente ou ilegível no .env"
-    elif not (config.supabase_url and config.supabase_service_key):
-        motivo = "SUPABASE_URL ou SUPABASE_SERVICE_KEY ausente"
+    elif not config.db_connection:
+        motivo = "DB_CONNECTION ausente"
     else:
         motivo = None
     if motivo:

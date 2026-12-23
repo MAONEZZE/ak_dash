@@ -295,8 +295,7 @@ def test_iniciar_sobe_um_worker_por_planilha_configurada(monkeypatch):
     monkeypatch.setattr(workers, "criar_credenciais", lambda texto: object())
     base = dataclasses.replace(
         config.settings,
-        supabase_url="https://x.supabase.co",
-        supabase_service_key="k",
+        db_connection="postgresql://x",
         pipe_token=None,
         google_service_account_json="{}",
         planilha_sdrs_id="S",
@@ -332,8 +331,7 @@ def test_iniciar_sobe_workers_de_funil_com_os_ids_da_config(monkeypatch):
     monkeypatch.setattr(workers, "criar_credenciais", lambda texto: object())
     base = dataclasses.replace(
         config.settings,
-        supabase_url="https://x.supabase.co",
-        supabase_service_key="k",
+        db_connection="postgresql://x",
         pipe_token=None,
         google_service_account_json="{}",
         planilha_sdrs_id=None,
@@ -364,8 +362,7 @@ def test_iniciar_sobe_worker_financeiro_com_id_e_ano_da_config(monkeypatch):
     monkeypatch.setattr(workers, "criar_credenciais", lambda texto: object())
     base = dataclasses.replace(
         config.settings,
-        supabase_url="https://x.supabase.co",
-        supabase_service_key="k",
+        db_connection="postgresql://x",
         pipe_token=None,
         google_service_account_json="{}",
         planilha_sdrs_id=None,
@@ -405,8 +402,7 @@ def test_iniciar_sobe_worker_de_logs_com_id_da_config(monkeypatch):
     monkeypatch.setattr(workers, "criar_credenciais", lambda texto: object())
     base = dataclasses.replace(
         config.settings,
-        supabase_url="https://x.supabase.co",
-        supabase_service_key="k",
+        db_connection="postgresql://x",
         pipe_token=None,
         google_service_account_json="{}",
         planilha_sdrs_id=None,
@@ -443,8 +439,7 @@ def test_iniciar_sem_credencial_loga_warning_e_guarda_motivo(monkeypatch, caplog
     base = dataclasses.replace(
         config.settings,
         workers_ativos=True,
-        supabase_url="https://x.supabase.co",
-        supabase_service_key="k",
+        db_connection="postgresql://x",
         pipe_token=None,
         google_service_account_json=None,
         planilha_sdrs_id="S",
@@ -457,9 +452,9 @@ def test_iniciar_sem_credencial_loga_warning_e_guarda_motivo(monkeypatch, caplog
     assert workers.MOTIVO_INATIVOS == "GOOGLE_SERVICE_ACCOUNT_JSON ausente ou ilegível no .env"
     assert any("GOOGLE_SERVICE_ACCOUNT_JSON ausente ou ilegível no .env" in r.getMessage() for r in caplog.records if r.levelno == logging.WARNING)
 
-    workers.iniciar(dataclasses.replace(base, google_service_account_json="{}", supabase_url=None))
+    workers.iniciar(dataclasses.replace(base, google_service_account_json="{}", db_connection=None))
 
-    assert workers.MOTIVO_INATIVOS == "SUPABASE_URL ou SUPABASE_SERVICE_KEY ausente"
+    assert workers.MOTIVO_INATIVOS == "DB_CONNECTION ausente"
 
     workers.iniciar(dataclasses.replace(base, workers_ativos=False))
 
@@ -471,8 +466,7 @@ def test_iniciar_com_json_invalido_nao_levanta_e_guarda_motivo(caplog):
     base = dataclasses.replace(
         config.settings,
         workers_ativos=True,
-        supabase_url="https://x.supabase.co",
-        supabase_service_key="k",
+        db_connection="postgresql://x",
         pipe_token=None,
         google_service_account_json="{nao e json",
         planilha_sdrs_id="S",
