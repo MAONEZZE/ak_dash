@@ -7,6 +7,7 @@ from decimal import Decimal
 from typing import Any, Sequence
 
 import psycopg
+from psycopg import sql
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
@@ -87,3 +88,37 @@ def consultar(sql: str, params: Sequence[Any] = (), *, tabela: str) -> list[dict
 
 def executar(sql: str, params: Sequence[Any] = ()) -> list[dict]:
     return _com_nova_tentativa(sql, params)
+
+
+def upsert(tabela: str, linhas: list[dict], on_conflict: str) -> None:
+    """Insere as linhas; quando a chave de `on_conflict` já existe, atualiza as demais colunas. Erro sobe."""
+    if not linhas:
+        return
+    colunas = list(linhas[0])
+    conflito = on_conflict.split(",")
+    atualizar = [coluna for coluna in colunas if coluna not in conflito]
+    if atualizar:
+        acao = sql.SQL("DO UPDATE SET {}").format(
+            sql.SQL(", ").join(sql.SQL("{0} = EXCLUDED.{0}").format(sql.Identifier(coluna)) for coluna in atualizar)
+        )
+    else:
+        acao = sql.SQL("DO NOTHING")
+    comando = sql.SQL("INSERT INTO {} ({}) VALUES ({}) ON CONFLICT ({}) {}").format(
+        sql.Identifier(tabela),
+        sql.SQL(", ").join(sql.Identifier(coluna) for coluna in colunas),
+        sql.SQL(", ").join(sql.Placeholder() for _ in colunas),
+        sql.SQL(", ").join(sql.Identifier(coluna) for coluna in conflito),
+        acao,
+    )
+    parametros = [[linha[coluna] for coluna in colunas] for linha in linhas]
+    for tentativa in range(1, _TENTATIVAS + 1):
+        try:
+            with _obter_pool().connection() as conn:
+                with conn.transaction():
+                    conn.cursor().executemany(comando, parametros)
+            return
+        except psycopg.OperationalError:
+            if tentativa == _TENTATIVAS:
+                raise
+            logger.info("Escrita Postgres na tabela '%s' falhou na tentativa %d — tentando de novo", tabela, tentativa)
+    raise AssertionError("inalcançável")

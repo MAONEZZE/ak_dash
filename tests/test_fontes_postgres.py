@@ -55,6 +55,32 @@ def test_executar_grava_devolve_returning_e_levanta_erro(banco_teste):
         postgres.executar("insert into tabela_que_nao_existe values (1)", [])
 
 
+def test_upsert_insere_e_atualiza_pelo_conflito(banco_teste):
+    banco_teste("users", [{"id": 1, "nome": "Juca", "active": True}])
+    banco_teste("cargos", [{"cargo": "sdr"}])
+    banco_teste("user_cargos", [{"id_user": 1, "cargo": "sdr"}])
+    banco_teste("metas", [{"id_user": 1, "cargo": "sdr", "metrica": "abordagens", "valor_diario": 10}])
+
+    postgres.upsert(
+        "metas",
+        [
+            {"id_user": 1, "cargo": "sdr", "metrica": "abordagens", "valor_diario": 20},
+            {"id_user": 1, "cargo": "sdr", "metrica": "fups", "valor_diario": 5},
+        ],
+        on_conflict="id_user,cargo,metrica",
+    )
+
+    linhas = postgres.consultar("select metrica, valor_diario from metas order by metrica", [], tabela="metas")
+    assert [(linha["metrica"], float(linha["valor_diario"])) for linha in linhas] == [
+        ("abordagens", 20.0),
+        ("fups", 5.0),
+    ]
+
+    postgres.upsert("metas", [], on_conflict="id_user,cargo,metrica")
+
+    assert postgres.consultar("select metrica, valor_diario from metas order by metrica", [], tabela="metas") == linhas
+
+
 def test_erro_de_conexao_isolado_tenta_de_novo_e_devolve_o_dado(monkeypatch):
     chamadas = []
 
