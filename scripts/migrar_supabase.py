@@ -10,3 +10,13 @@ def comandos_mover_schema(
     comandos += [f'ALTER VIEW "{origem}"."{v}" SET SCHEMA "{destino}"' for v in views]
     comandos.append(f'DROP SCHEMA "{origem}"')
     return comandos
+
+
+def divergencias(origem: dict[str, int], destino: dict[str, int]) -> list[str]:
+    linhas = []
+    for tabela in sorted(origem):
+        if tabela not in destino:
+            linhas.append(f"{tabela}: origem {origem[tabela]}, destino ausente")
+        elif destino[tabela] != origem[tabela]:
+            linhas.append(f"{tabela}: origem {origem[tabela]}, destino {destino[tabela]}")
+    return linhas
