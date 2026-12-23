@@ -290,3 +290,21 @@ def test_escritas_do_funil_sdr(banco_teste):
         {"metrica": "abordagens", "periodo": "dia", "id_user": 9, "valor": 12},
         {"metrica": "fups", "periodo": "semana", "id_user": None, "valor": 5},
     ]
+
+
+def test_escritas_das_contas_dos_funis(banco_teste):
+    banco_teste("users", [{"id": 1, "nome": "Juca", "active": True}])
+
+    supabase.gravar_contas_funil([{"canal": "linkedin", "nome": "Jacob", "id_seller": 1}])
+    supabase.gravar_contas_funil([{"canal": "linkedin", "nome": "Jacob", "id_seller": 1}])
+    id_conta = postgres.consultar("select id from contas_funil", tabela="contas_funil")[0]["id"]
+
+    coluna = COLUNAS_POR_TABELA["metricas_contas"][0]
+    supabase.gravar_metricas_contas([{"id_conta": id_conta, "data": "2026-11-05", coluna: 3}])
+    supabase.gravar_metricas_contas([{"id_conta": id_conta, "data": "2026-11-05", coluna: 4}])
+
+    contas = postgres.consultar("select canal, nome, id_seller from contas_funil", tabela="contas_funil")
+    assert contas == [{"canal": "linkedin", "nome": "Jacob", "id_seller": 1}]
+
+    metricas = postgres.consultar(f"select {coluna} from metricas_contas", tabela="metricas_contas")
+    assert metricas == [{coluna: 4}]
