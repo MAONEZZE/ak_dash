@@ -7,6 +7,7 @@ import pytest
 
 from app import config
 from app import workers
+from app.fontes import postgres
 from app.periodo import TZ_SP
 from app.workers import planilha_logs
 
@@ -16,6 +17,13 @@ def _limpar_ativos():
     yield
     workers.ATIVOS.clear()
     workers.MOTIVO_INATIVOS = None
+
+
+@pytest.fixture(autouse=True)
+def _postgres_pelos_fakes(monkeypatch):
+    # supabase.py lê do Postgres; os fakes destes testes continuam no nível de tabela
+    monkeypatch.setattr(postgres, "consultar", lambda sql, params=(), *, tabela: workers.banco.query(tabela))
+    monkeypatch.setattr(postgres, "upsert", lambda tabela, linhas, on_conflict: workers.banco.upsert(tabela, linhas, on_conflict))
 
 
 class _Banco:

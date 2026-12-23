@@ -10,6 +10,7 @@ import dataclasses
 import threading
 from datetime import date
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app import cache
@@ -22,6 +23,7 @@ from app.dominios.funil.pipedrive import DadosPipedrive, Fato, FatoOrigem
 from app.dominios.geral import rotas as geral_rotas_mod
 from app.fontes import banco as fontes_banco_mod
 from app.fontes import pipedrive as fonte_pipedrive_mod
+from app.fontes import postgres
 from app.fontes import supabase as fontes_supabase_mod
 from app.main import app
 
@@ -72,6 +74,13 @@ def _fake_query(tabela, filtros=None, schema="dash", colunas="*", **kwargs):
 
 def _sobrescrever_query(monkeypatch) -> None:
     monkeypatch.setattr(fontes_banco_mod, "query", _fake_query)
+
+
+@pytest.fixture(autouse=True)
+def _postgres_pelos_fakes(monkeypatch):
+    # supabase.py lê do Postgres; os fakes destes testes continuam no nível de tabela
+    monkeypatch.setattr(postgres, "consultar", lambda sql, params=(), *, tabela: fontes_banco_mod.query(tabela))
+    monkeypatch.setattr(postgres, "upsert", lambda tabela, linhas, on_conflict: fontes_banco_mod.upsert(tabela, linhas, on_conflict))
 
 
 def _client(monkeypatch) -> TestClient:
