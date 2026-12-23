@@ -34,6 +34,24 @@ def _postgres_pelos_fakes(monkeypatch):
         postgres, "consultar", lambda sql, params=(), *, tabela: workers.banco.query(tabela, list(params) or None, colunas=_colunas_do_select(sql))
     )
     monkeypatch.setattr(postgres, "upsert", lambda tabela, linhas, on_conflict: workers.banco.upsert(tabela, linhas, on_conflict))
+    monkeypatch.setattr(postgres, "executar", _delete_pelo_fake)
+
+
+def _delete_pelo_fake(consulta, params=()):
+    """`delete from t where a = %s and b = any(%s) ...` vira `banco.apagar(t, filtros)` no formato do PostgREST."""
+    m = re.match(r"\s*delete from (\w+) where (.+)$", consulta, re.I | re.S)
+    assert m, f"executar só é redirecionado para delete: {consulta}"
+    filtros = {}
+    for condicao, valor in zip(m.group(2).split(" and "), params, strict=True):
+        coluna = condicao.split()[0]
+        if "any(" in condicao:
+            filtros[coluna] = f"in.({','.join(str(v) for v in valor)})"
+        elif "is not distinct from" in condicao and valor is None:
+            filtros[coluna] = "is.null"
+        else:
+            filtros[coluna] = f"eq.{valor}"
+    workers.banco.apagar(m.group(1), filtros)
+    return []
 
 
 class _Banco:
