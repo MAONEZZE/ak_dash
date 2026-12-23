@@ -1,0 +1,13 @@
+from app.fontes import login
+
+
+def test_buscar_login_pelo_email_ignora_maiusculas(banco_teste):
+    banco_teste("usuarios_login", [{"email": "pessoa@akeel.com.br", "senha_hash": "$2b$10$x"}])
+
+    achado = login.buscar_login("Pessoa@Akeel.com.br ")
+    nao_achado = login.buscar_login("outra@akeel.com.br")
+
+    assert isinstance(achado["id"], int)
+    assert achado["email"] == "pessoa@akeel.com.br"
+    assert achado["senha_hash"] == "$2b$10$x"
+    assert nao_achado is None
