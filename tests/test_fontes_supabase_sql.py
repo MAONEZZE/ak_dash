@@ -308,3 +308,22 @@ def test_escritas_das_contas_dos_funis(banco_teste):
 
     metricas = postgres.consultar(f"select {coluna} from metricas_contas", tabela="metricas_contas")
     assert metricas == [{coluna: 4}]
+
+
+def test_escritas_das_notas_do_financeiro(banco_teste):
+    def nota(linha, valor_pago):
+        return {
+            "chave": f"2026-11:{linha}",
+            "mes": "2026-11-01",
+            "linha": linha,
+            "data_referencia": "2026-11-05",
+            "forma_pagamento": "PIX",
+            "valor_pago": valor_pago,
+        }
+
+    supabase.gravar_notas_financeiro([nota(5, 100.0), nota(6, 200.0), nota(7, 300.0)])
+    supabase.gravar_notas_financeiro([nota(6, 250.0)])
+    supabase.apagar_notas_financeiro("2026-11-01", [5, 7])
+
+    notas = postgres.consultar("select linha, valor_pago from notas_financeiro", tabela="notas_financeiro")
+    assert notas == [{"linha": 6, "valor_pago": 250.0}]

@@ -152,11 +152,14 @@ def ler_notas_financeiro_do_periodo(inicio: date, fim: date) -> list[dict]:
 
 
 def gravar_notas_financeiro(linhas: list[dict]) -> None:
-    banco.upsert("notas_financeiro", linhas, on_conflict="chave")
+    postgres.upsert("notas_financeiro", linhas, on_conflict="chave")
 
 
 def apagar_notas_financeiro(mes: str, linhas: list[int]) -> None:
-    banco.apagar("notas_financeiro", {"mes": f"eq.{mes}", "linha": f"in.({','.join(map(str, linhas))})"})
+    postgres.executar(
+        "delete from notas_financeiro where mes = %s and linha = any(%s)",
+        [mes, linhas],
+    )
 
 
 def ler_logs(colunas: str) -> list[dict]:
