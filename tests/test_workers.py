@@ -29,9 +29,9 @@ def _colunas_do_select(consulta) -> str:
 
 @pytest.fixture(autouse=True)
 def _postgres_pelos_fakes(monkeypatch):
-    # supabase.py lê do Postgres; os fakes destes testes continuam no nível de tabela, com as colunas do SELECT
+    # supabase.py lê do Postgres; os fakes destes testes continuam no nível de tabela; filtros = parâmetros do SQL
     monkeypatch.setattr(
-        postgres, "consultar", lambda sql, params=(), *, tabela: workers.banco.query(tabela, colunas=_colunas_do_select(sql))
+        postgres, "consultar", lambda sql, params=(), *, tabela: workers.banco.query(tabela, list(params) or None, colunas=_colunas_do_select(sql))
     )
     monkeypatch.setattr(postgres, "upsert", lambda tabela, linhas, on_conflict: workers.banco.upsert(tabela, linhas, on_conflict))
 
@@ -185,9 +185,9 @@ def test_estado_inicial_vem_do_banco(monkeypatch):
 
     w.ciclo()
 
-    assert ("metricas_sellers", {"and": "(data.gte.2026-10-01,data.lte.2026-10-31)"}, "id_user,data,key_data_ref_user,fups,numeros_captados,indicacoes") in banco.consultas
-    # metas vêm do Postgres (filtro por cargo coberto em test_fontes_supabase_sql); aqui confere tabela e colunas
-    assert ("metas", None, "id_user,metrica,valor_diario") in banco.consultas
+    assert ("metricas_sellers", [date(2026, 10, 1), date(2026, 10, 31)], "id_user,data,key_data_ref_user,fups,numeros_captados,indicacoes") in banco.consultas
+    # metas vêm do Postgres: confere tabela, cargo pedido e colunas
+    assert ("metas", ["seller"], "id_user,metrica,valor_diario") in banco.consultas
     assert len(banco.upserts) == 1
     assert _sem_carimbo(banco.upserts[0][1]) == [
         {"id_user": 12, "data": "2026-10-07", "key_data_ref_user": "07/10/2026-isaque", "fups": None, "numeros_captados": None, "indicacoes": None},
@@ -497,7 +497,7 @@ def test_virada_do_mes_recarrega_estado_e_grava_no_mes_novo(monkeypatch):
 
     w.ciclo()
 
-    assert ("metricas_sellers", {"and": "(data.gte.2026-11-01,data.lte.2026-11-30)"}, "id_user,data,key_data_ref_user,fups,numeros_captados,indicacoes") in banco.consultas
+    assert ("metricas_sellers", [date(2026, 11, 1), date(2026, 11, 30)], "id_user,data,key_data_ref_user,fups,numeros_captados,indicacoes") in banco.consultas
     metricas_upsert = [u for u in banco.upserts if u[0] == "metricas_sellers"]
     assert len(metricas_upsert) == 1
     assert _sem_carimbo(metricas_upsert[0][1]) == [

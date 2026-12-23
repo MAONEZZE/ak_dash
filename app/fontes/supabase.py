@@ -90,11 +90,11 @@ def ler_metas_do_cargo(cargo: str) -> list[dict]:
 
 
 def ler_metricas_planilha(tabela: str, inicio: date, fim: date, colunas: list[str]) -> list[dict]:
-    return banco.query(
-        tabela,
-        {"and": f"(data.gte.{inicio.isoformat()},data.lte.{fim.isoformat()})"},
-        colunas="id_user,data,key_data_ref_user," + ",".join(colunas),
+    consulta = sql.SQL("select id_user, data, key_data_ref_user, {cols} from {tabela} where data >= %s and data <= %s").format(
+        cols=sql.SQL(", ").join(sql.Identifier(c) for c in colunas),
+        tabela=sql.Identifier(tabela),
     )
+    return postgres.consultar(consulta, [inicio, fim], tabela=tabela)
 
 
 def gravar_metricas_planilha(tabela: str, linhas: list[dict]) -> None:

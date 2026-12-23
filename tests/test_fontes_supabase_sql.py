@@ -159,3 +159,20 @@ def test_leituras_dos_funis(banco_teste):
     assert len(metas) == 2
     assert all(set(m) == {"metrica", "periodo", "id_user", "valor"} for m in metas)
     assert any(m["id_user"] is None for m in metas)
+
+
+def test_ler_metricas_planilha_traz_colunas_pedidas_no_periodo(banco_teste):
+    banco_teste("users", [{"id": 1, "nome": "Juca", "active": True}])
+    banco_teste(
+        "metricas_sellers",
+        [
+            {"id_user": 1, "data": "2026-09-30", "key_data_ref_user": "1-2026-09-30", "fups": 1, "numeros_captados": 1},
+            {"id_user": 1, "data": "2026-10-15", "key_data_ref_user": "1-2026-10-15", "fups": 4, "numeros_captados": 7},
+        ],
+    )
+
+    linhas = supabase.ler_metricas_planilha("metricas_sellers", date(2026, 10, 1), date(2026, 10, 31), ["fups", "numeros_captados"])
+
+    assert linhas == [
+        {"id_user": 1, "data": "2026-10-15", "key_data_ref_user": "1-2026-10-15", "fups": 4, "numeros_captados": 7},
+    ]
