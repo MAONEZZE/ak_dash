@@ -222,3 +222,25 @@ def test_donos_sdr_vem_das_envs_com_prefixo(monkeypatch):
     monkeypatch.setenv("PIPE_ID_USUARIO_CLOSER_JACOB", "1")
 
     assert donos_sdr() == {28932026: "juca", 27369234: "jennifer"}
+
+
+def test_conexao_postgres_vem_das_envs(monkeypatch):
+    monkeypatch.setenv("DB_CONNECTION", "postgresql://u:p@h:5432/d")
+    monkeypatch.setenv("DB_SCHEMA", "teste")
+    monkeypatch.setenv("JWT_SECRET", "segredo")
+
+    s = config.Settings()
+
+    assert s.db_connection == "postgresql://u:p@h:5432/d"
+    assert s.db_schema == "teste"
+    assert s.jwt_secret == "segredo"
+
+    monkeypatch.delenv("DB_SCHEMA", raising=False)
+    monkeypatch.delenv("DB_CONNECTION", raising=False)
+    monkeypatch.delenv("JWT_SECRET", raising=False)
+
+    s = config.Settings()
+
+    assert s.db_schema == "public"
+    assert s.db_connection is None
+    assert s.jwt_secret is None

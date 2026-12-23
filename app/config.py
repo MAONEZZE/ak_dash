@@ -41,6 +41,12 @@ class Settings:
         default_factory=lambda: os.getenv("SUPABASE_JWT_SECRET")
     )
     supabase_schema: str = field(default_factory=lambda: os.getenv("NOME_SCHEMA", "dash_new"))
+    # Postgres próprio do dash
+    db_connection: str | None = field(default_factory=lambda: os.getenv("DB_CONNECTION") or None)
+    # schema do BFF; testes usam teste
+    db_schema: str = field(default_factory=lambda: os.getenv("DB_SCHEMA") or "public")
+    # assina o access token do login próprio
+    jwt_secret: str | None = field(default_factory=lambda: os.getenv("JWT_SECRET") or None)
     # Segundo Supabase (futuro: Inscritos/Aprovados). Em branco = não chama,
     # cards mostram "—", sem erro — nunca derruba o endpoint /geral.
     supabase_inscricoes_url: str | None = field(
