@@ -176,3 +176,38 @@ def test_ler_metricas_planilha_traz_colunas_pedidas_no_periodo(banco_teste):
     assert linhas == [
         {"id_user": 1, "data": "2026-10-15", "key_data_ref_user": "1-2026-10-15", "fups": 4, "numeros_captados": 7},
     ]
+
+
+def test_leituras_das_notas_do_financeiro(banco_teste):
+    def nota(chave, mes, data_referencia, linha):
+        return {
+            "chave": chave,
+            "mes": mes,
+            "linha": linha,
+            "data_referencia": data_referencia,
+            "forma_pagamento": "PIX",
+        }
+
+    banco_teste(
+        "notas_financeiro",
+        [
+            nota("2026-07:2", "2026-07-01", "2026-08-25", 2),
+            nota("2026-10:2", "2026-10-01", "2026-10-05", 2),
+            nota("2026-11:2", "2026-11-01", "2026-07-01", 2),
+            nota("2027-01:2", "2027-01-01", "2027-01-05", 2),
+        ],
+    )
+
+    dos_meses = supabase.ler_notas_financeiro_dos_meses(["2026-10-01", "2026-11-01"])
+    assert sorted(l["chave"] for l in dos_meses) == ["2026-10:2", "2026-11:2"]
+    assert all(
+        set(l) == {
+            "chave", "mes", "linha", "cliente", "categoria", "produto", "valor_pago", "valor_venda",
+            "data_venda", "data_referencia", "forma_pagamento", "canal", "vendedor", "id_vendedor",
+            "status", "atualizado_em",
+        }
+        for l in dos_meses
+    )
+
+    do_periodo = supabase.ler_notas_financeiro_do_periodo(date(2026, 8, 20), date(2026, 12, 31))
+    assert sorted(l["chave"] for l in do_periodo) == ["2026-07:2", "2026-10:2", "2026-11:2"]

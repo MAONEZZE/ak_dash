@@ -133,13 +133,18 @@ def gravar_contas_funil(linhas: list[dict]) -> None:
 
 
 def ler_notas_financeiro_dos_meses(meses: list[str]) -> list[dict]:
-    return banco.query("notas_financeiro", {"mes": f"in.({','.join(meses)})"})
+    return postgres.consultar(
+        "select * from notas_financeiro where mes = any(%s::date[])",
+        [meses],
+        tabela="notas_financeiro",
+    )
 
 
 def ler_notas_financeiro_do_periodo(inicio: date, fim: date) -> list[dict]:
-    return banco.query(
-        "notas_financeiro",
-        {"or": f"(and(mes.gte.{inicio.replace(day=1).isoformat()},mes.lte.{fim.isoformat()}),and(data_referencia.gte.{inicio.isoformat()},data_referencia.lte.{fim.isoformat()}))"},
+    return postgres.consultar(
+        "select * from notas_financeiro where (mes >= %s and mes <= %s) or (data_referencia >= %s and data_referencia <= %s)",
+        [inicio.replace(day=1), fim, inicio, fim],
+        tabela="notas_financeiro",
     )
 
 
