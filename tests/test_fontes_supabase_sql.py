@@ -266,6 +266,21 @@ def test_leituras_do_pipedrive(banco_teste):
     assert entradas[0]["id_dono"] == 7
 
 
+def test_escritas_do_pipedrive(banco_teste):
+    supabase.gravar_negocios_pipedrive([{"id_deal": 100, "id_dono": 7, "id_pessoa": 70}])
+    supabase.gravar_negocios_pipedrive([{"id_deal": 100, "id_dono": 8, "id_pessoa": 70}])
+    supabase.gravar_entradas_estagio([{"id_deal": 100, "id_estagio": 5, "entrou_em": "2026-11-25T12:00:00+00:00"}])
+    supabase.gravar_entradas_estagio([{"id_deal": 100, "id_estagio": 5, "entrou_em": "2026-11-25T12:00:00+00:00"}])
+
+    negocios = postgres.consultar("select id_deal, id_dono from pipedrive_negocios", tabela="pipedrive_negocios")
+    assert negocios == [{"id_deal": 100, "id_dono": 8}]
+
+    entradas = postgres.consultar(
+        "select id_deal, id_estagio from pipedrive_entradas_estagio", tabela="pipedrive_entradas_estagio"
+    )
+    assert entradas == [{"id_deal": 100, "id_estagio": 5}]
+
+
 def test_escritas_do_funil_sdr(banco_teste):
     banco_teste("users", [{"id": 9, "nome": "Ana", "active": True}])
     banco_teste(

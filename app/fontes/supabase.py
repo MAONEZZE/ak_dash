@@ -1,11 +1,11 @@
-"""Leitura e escrita do Supabase principal (schema `NOME_SCHEMA`, hoje `dash_new`), uma função por dado. Leitura degrada para `[]` com aviso `fonte_indisponivel:<tabela>` (via `banco.query`); escrita levanta erro (workers)."""
+"""Leitura e escrita do Postgres próprio do dash (schema DB_SCHEMA), uma função por dado. Leitura degrada para [] com aviso fonte_indisponivel:<tabela> (via postgres.consultar); escrita levanta erro (workers)."""
 from __future__ import annotations
 
 from datetime import date, datetime
 
 from psycopg import sql
 
-from app.fontes import banco, postgres
+from app.fontes import postgres
 from app.planilhas import COLUNAS_POR_TABELA
 
 
@@ -185,11 +185,11 @@ def ler_negocios_pipedrive() -> list[dict]:
 
 
 def gravar_negocios_pipedrive(linhas: list[dict]) -> None:
-    banco.upsert("pipedrive_negocios", linhas, on_conflict="id_deal")
+    postgres.upsert("pipedrive_negocios", linhas, on_conflict="id_deal")
 
 
 def gravar_entradas_estagio(linhas: list[dict]) -> None:
-    banco.upsert("pipedrive_entradas_estagio", linhas, on_conflict="id_deal,id_estagio")
+    postgres.upsert("pipedrive_entradas_estagio", linhas, on_conflict="id_deal,id_estagio")
 
 
 def ler_entradas_estagio(ids_estagio: list[int], desde: datetime, ate: datetime) -> list[dict]:
