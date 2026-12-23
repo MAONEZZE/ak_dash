@@ -1,6 +1,10 @@
 """Postgres próprio do dash (DB_CONNECTION, schema DB_SCHEMA) via psycopg + pool. Leitura degrada para [] com aviso fonte_indisponivel:<tabela>; escrita levanta erro."""
 from __future__ import annotations
 
+from datetime import date, datetime, time
+from decimal import Decimal
+from typing import Any, Sequence
+
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
@@ -34,3 +38,17 @@ def fechar_pool() -> None:
     if _pool is not None:
         _pool.close()
     _pool = None
+
+
+def _para_json(valor: Any) -> Any:
+    if isinstance(valor, (datetime, date, time)):
+        return valor.isoformat()
+    if isinstance(valor, Decimal):
+        return float(valor)
+    return valor
+
+
+def consultar(sql: str, params: Sequence[Any] = (), *, tabela: str) -> list[dict]:
+    with _obter_pool().connection() as conn:
+        linhas = conn.execute(sql, params).fetchall()
+    return [{coluna: _para_json(valor) for coluna, valor in linha.items()} for linha in linhas]
