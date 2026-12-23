@@ -98,15 +98,18 @@ def ler_metricas_planilha(tabela: str, inicio: date, fim: date, colunas: list[st
 
 
 def gravar_metricas_planilha(tabela: str, linhas: list[dict]) -> None:
-    banco.upsert(tabela, linhas, on_conflict="key_data_ref_user")
+    postgres.upsert(tabela, linhas, on_conflict="key_data_ref_user")
 
 
 def gravar_metas(linhas: list[dict]) -> None:
-    banco.upsert("metas", linhas, on_conflict="id_user,cargo,metrica")
+    postgres.upsert("metas", linhas, on_conflict="id_user,cargo,metrica")
 
 
 def apagar_meta(id_user: int, cargo: str, metrica: str) -> None:
-    banco.apagar("metas", {"id_user": f"eq.{id_user}", "cargo": f"eq.{cargo}", "metrica": f"eq.{metrica}"})
+    postgres.executar(
+        "delete from metas where id_user = %s and cargo = %s and metrica = %s",
+        [id_user, cargo, metrica],
+    )
 
 
 def gravar_metricas_funil_sdr(linhas: list[dict]) -> None:

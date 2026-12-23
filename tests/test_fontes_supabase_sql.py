@@ -1,6 +1,6 @@
 from datetime import UTC, date, datetime
 
-from app.fontes import supabase
+from app.fontes import postgres, supabase
 from app.planilhas import COLUNAS_POR_TABELA
 
 
@@ -73,6 +73,31 @@ def test_ler_metricas_do_cargo_filtra_cargo_pessoas_e_periodo(banco_teste):
         {"data": "2026-11-01", "id_user": 9, "metrica": "ligacoes_efetuadas", "valor": 2, "conta": None},
         {"data": "2026-11-30", "id_user": 14, "metrica": "reunioes_agendadas", "valor": 4, "conta": None},
     ]
+
+
+def test_escritas_do_worker_base(banco_teste):
+    banco_teste("cargos", [{"cargo": "sdr"}])
+    banco_teste("users", [{"id": 9, "nome": "Ana", "active": True}])
+    banco_teste("user_cargos", [{"id_user": 9, "cargo": "sdr"}])
+    banco_teste(
+        "metas",
+        [
+            {"id_user": 9, "cargo": "sdr", "metrica": "abordagens", "valor_diario": 10},
+            {"id_user": 9, "cargo": "sdr", "metrica": "fups", "valor_diario": 2},
+        ],
+    )
+
+    linha = {"id_user": 9, "data": "2026-11-05", "key_data_ref_user": "2026-11-05_9", "ligacoes_efetuadas": 1}
+    supabase.gravar_metricas_planilha("metricas_sdrs", [linha])
+    supabase.gravar_metricas_planilha("metricas_sdrs", [{**linha, "ligacoes_efetuadas": 3}])
+    supabase.gravar_metas([{"id_user": 9, "cargo": "sdr", "metrica": "abordagens", "valor_diario": 12}])
+    supabase.apagar_meta(9, "sdr", "fups")
+
+    metricas = postgres.consultar("select key_data_ref_user, ligacoes_efetuadas from metricas_sdrs", tabela="metricas_sdrs")
+    assert metricas == [{"key_data_ref_user": "2026-11-05_9", "ligacoes_efetuadas": 3}]
+
+    metas = postgres.consultar("select metrica, valor_diario from metas", tabela="metas")
+    assert metas == [{"metrica": "abordagens", "valor_diario": 12}]
 
 
 def test_leituras_dos_logs(banco_teste):
