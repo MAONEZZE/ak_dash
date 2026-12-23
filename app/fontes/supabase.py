@@ -3,20 +3,20 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from app.fontes import banco
+from app.fontes import banco, postgres
 from app.planilhas import COLUNAS_POR_TABELA
 
 
 def ler_usuarios_ativos() -> list[dict]:
-    return banco.query("users", {"active": "eq.true"})
+    return postgres.consultar("select * from users where active", tabela="users")
 
 
 def ler_cargos_dos_usuarios() -> list[dict]:
-    return banco.query("user_cargos", colunas="id_user,cargo")
+    return postgres.consultar("select id_user, cargo from user_cargos", tabela="user_cargos")
 
 
 def ler_metas() -> list[dict]:
-    return banco.query("metas", colunas="id_user,cargo,metrica,valor_diario")
+    return postgres.consultar("select id_user, cargo, metrica, valor_diario from metas", tabela="metas")
 
 
 def ler_metricas_do_cargo(cargo: str, ids: list[int], inicio: date, fim: date) -> list[dict]:
@@ -64,15 +64,17 @@ def ler_metas_funil_sdr() -> list[dict]:
 
 
 def ler_usuarios() -> list[dict]:
-    return banco.query("users", {}, colunas="id,nome")
+    return postgres.consultar("select id, nome from users", tabela="users")
 
 
 def ler_ids_com_cargo(cargo: str) -> list[dict]:
-    return banco.query("user_cargos", {"cargo": f"eq.{cargo}"}, colunas="id_user")
+    return postgres.consultar("select id_user from user_cargos where cargo = %s", [cargo], tabela="user_cargos")
 
 
 def ler_metas_do_cargo(cargo: str) -> list[dict]:
-    return banco.query("metas", {"cargo": f"eq.{cargo}"}, colunas="id_user,metrica,valor_diario")
+    return postgres.consultar(
+        "select id_user, metrica, valor_diario from metas where cargo = %s", [cargo], tabela="metas"
+    )
 
 
 def ler_metricas_planilha(tabela: str, inicio: date, fim: date, colunas: list[str]) -> list[dict]:

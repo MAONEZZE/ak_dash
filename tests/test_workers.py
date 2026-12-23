@@ -176,7 +176,8 @@ def test_estado_inicial_vem_do_banco(monkeypatch):
     w.ciclo()
 
     assert ("metricas_sellers", {"and": "(data.gte.2026-10-01,data.lte.2026-10-31)"}, "id_user,data,key_data_ref_user,fups,numeros_captados,indicacoes") in banco.consultas
-    assert ("metas", {"cargo": "eq.seller"}, "id_user,metrica,valor_diario") in banco.consultas
+    # metas vêm do Postgres (filtro por cargo coberto em test_fontes_supabase_sql); aqui só confere que foram lidas
+    assert ("metas", None, "*") in banco.consultas
     assert len(banco.upserts) == 1
     assert _sem_carimbo(banco.upserts[0][1]) == [
         {"id_user": 12, "data": "2026-10-07", "key_data_ref_user": "07/10/2026-isaque", "fups": None, "numeros_captados": None, "indicacoes": None},
