@@ -147,8 +147,8 @@ def etiquetas_de_negocio() -> dict[int, str]:
     return {}
 
 
-def _etiquetas_por_id(caminho: str, ids: list[int]) -> dict[int, tuple[int, ...]]:
-    """Lotes de LOTE_PESSOAS ids pedidos ao mesmo tempo (até LOTES_SIMULTANEOS); em sequência, ~270 ms por lote
+def _registros_por_id(caminho: str, ids: list[int]) -> dict[int, dict]:
+    """Registros (pessoas ou negócios) pelo id. Lotes de LOTE_PESSOAS ids pedidos ao mesmo tempo (até LOTES_SIMULTANEOS); em sequência, ~270 ms por lote
     somavam ~3,5 s no carregamento frio dos funis. Lote ≤ TAMANHO_PAGINA cabe numa página só; 429 espera e repete."""
     unicos = sorted(set(ids))
     lotes = [unicos[i:i + LOTE_PESSOAS] for i in range(0, len(unicos), LOTE_PESSOAS)]
@@ -161,7 +161,16 @@ def _etiquetas_por_id(caminho: str, ids: list[int]) -> dict[int, tuple[int, ...]
         return {}
     with ThreadPoolExecutor(max_workers=min(LOTES_SIMULTANEOS, len(lotes))) as executor:
         paginas = list(executor.map(pedir, lotes))
-    return {p["id"]: tuple(p.get("label_ids") or []) for pagina in paginas for p in pagina}
+    return {p["id"]: p for pagina in paginas for p in pagina}
+
+
+def _etiquetas_por_id(caminho: str, ids: list[int]) -> dict[int, tuple[int, ...]]:
+    return {i: tuple(r.get("label_ids") or []) for i, r in _registros_por_id(caminho, ids).items()}
+
+
+def pessoas_por_id(ids: list[int]) -> dict[int, dict]:
+    """Pessoas (nome, telefones…) pelo id. Ids repetidos são pedidos uma vez só."""
+    return _registros_por_id("/persons", ids)
 
 
 def etiquetas_das_pessoas(ids: list[int]) -> dict[int, tuple[int, ...]]:
