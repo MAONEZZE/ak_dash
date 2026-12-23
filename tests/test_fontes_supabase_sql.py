@@ -264,3 +264,29 @@ def test_leituras_do_pipedrive(banco_teste):
     assert set(entradas[0]) == {"id_deal", "id_estagio", "entrou_em", "id_dono", "id_pessoa"}
     assert entradas[0]["entrou_em"] == "2026-11-25T12:00:00+00:00"
     assert entradas[0]["id_dono"] == 7
+
+
+def test_escritas_do_funil_sdr(banco_teste):
+    banco_teste("users", [{"id": 9, "nome": "Ana", "active": True}])
+    banco_teste(
+        "metas_funil_sdr",
+        [
+            {"metrica": "abordagens", "periodo": "dia", "id_user": 9, "valor": 10},
+            {"metrica": "abordagens", "periodo": "semana", "id_user": None, "valor": 50},
+            {"metrica": "fups", "periodo": "semana", "id_user": None, "valor": 5},
+        ],
+    )
+
+    supabase.gravar_metricas_funil_sdr([{"id_user": 9, "data": "2026-11-10", "abordagens": 3}])
+    supabase.gravar_metricas_funil_sdr([{"id_user": 9, "data": "2026-11-10", "abordagens": 8}])
+    supabase.gravar_metas_funil_sdr([{"metrica": "abordagens", "periodo": "dia", "id_user": 9, "valor": 12}])
+    supabase.apagar_meta_funil_sdr("abordagens", "semana", None)
+
+    funil = postgres.consultar("select id_user, data, abordagens from metricas_funil_sdr", tabela="metricas_funil_sdr")
+    assert funil == [{"id_user": 9, "data": "2026-11-10", "abordagens": 8}]
+
+    metas = postgres.consultar("select metrica, periodo, id_user, valor from metas_funil_sdr", tabela="metas_funil_sdr")
+    assert sorted(metas, key=lambda m: (m["metrica"], m["periodo"])) == [
+        {"metrica": "abordagens", "periodo": "dia", "id_user": 9, "valor": 12},
+        {"metrica": "fups", "periodo": "semana", "id_user": None, "valor": 5},
+    ]
