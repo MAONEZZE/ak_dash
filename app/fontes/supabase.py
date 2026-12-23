@@ -172,7 +172,10 @@ def apagar_logs(chaves: list[str]) -> None:
 
 
 def ler_negocios_pipedrive() -> list[dict]:
-    return banco.query("pipedrive_negocios", {}, colunas="id_deal,id_dono,id_pessoa,stage_change_time")
+    return postgres.consultar(
+        "select id_deal, id_dono, id_pessoa, stage_change_time from pipedrive_negocios",
+        tabela="pipedrive_negocios",
+    )
 
 
 def gravar_negocios_pipedrive(linhas: list[dict]) -> None:
@@ -185,11 +188,9 @@ def gravar_entradas_estagio(linhas: list[dict]) -> None:
 
 def ler_entradas_estagio(ids_estagio: list[int], desde: datetime, ate: datetime) -> list[dict]:
     """Entradas nos estágios com `desde <= entrou_em < ate`, com o dono e a pessoa atuais do negócio."""
-    return banco.query(
-        "vw_pipedrive_entradas_estagio",
-        {
-            "id_estagio": f"in.({','.join(str(i) for i in ids_estagio)})",
-            "and": f"(entrou_em.gte.{desde.isoformat()},entrou_em.lt.{ate.isoformat()})",
-        },
-        colunas="id_deal,id_estagio,entrou_em,id_dono,id_pessoa",
+    return postgres.consultar(
+        "select id_deal, id_estagio, entrou_em, id_dono, id_pessoa from vw_pipedrive_entradas_estagio"
+        " where id_estagio = any(%s) and entrou_em >= %s and entrou_em < %s",
+        [ids_estagio, desde, ate],
+        tabela="vw_pipedrive_entradas_estagio",
     )

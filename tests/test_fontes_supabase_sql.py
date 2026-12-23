@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import UTC, date, datetime
 
 from app.fontes import supabase
 from app.planilhas import COLUNAS_POR_TABELA
@@ -211,3 +211,31 @@ def test_leituras_das_notas_do_financeiro(banco_teste):
 
     do_periodo = supabase.ler_notas_financeiro_do_periodo(date(2026, 8, 20), date(2026, 12, 31))
     assert sorted(l["chave"] for l in do_periodo) == ["2026-07:2", "2026-10:2", "2026-11:2"]
+
+
+def test_leituras_do_pipedrive(banco_teste):
+    banco_teste(
+        "pipedrive_negocios",
+        [
+            {"id_deal": 100, "id_dono": 7, "id_pessoa": 70},
+            {"id_deal": 101},
+        ],
+    )
+    banco_teste(
+        "pipedrive_entradas_estagio",
+        [
+            {"id_deal": 100, "id_estagio": 5, "entrou_em": "2026-11-25T12:00:00+00:00"},
+            {"id_deal": 100, "id_estagio": 6, "entrou_em": "2026-11-25T13:00:00+00:00"},
+            {"id_deal": 101, "id_estagio": 5, "entrou_em": "2026-11-26T00:00:00+00:00"},
+        ],
+    )
+
+    negocios = supabase.ler_negocios_pipedrive()
+    assert len(negocios) == 2
+    assert all(set(l) == {"id_deal", "id_dono", "id_pessoa", "stage_change_time"} for l in negocios)
+
+    entradas = supabase.ler_entradas_estagio([5], datetime(2026, 11, 25, tzinfo=UTC), datetime(2026, 11, 26, tzinfo=UTC))
+    assert [(l["id_deal"], l["id_estagio"]) for l in entradas] == [(100, 5)]
+    assert set(entradas[0]) == {"id_deal", "id_estagio", "entrou_em", "id_dono", "id_pessoa"}
+    assert entradas[0]["entrou_em"] == "2026-11-25T12:00:00+00:00"
+    assert entradas[0]["id_dono"] == 7
