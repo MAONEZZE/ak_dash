@@ -25,10 +25,21 @@ class Tokens(BaseModel):
     email: str
 
 
-def _novo_par(id_usuario: int, email: str) -> tuple[Tokens, str]:
-    refresh = secrets.token_urlsafe(48)
+class Renovacao(BaseModel):
+    refresh_token: str
+
+
+def _sha(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _novo_refresh() -> str:
+    return secrets.token_urlsafe(48)
+
+
+def _tokens(id_usuario: int, email: str, refresh: str) -> Tokens:
     access = auth.emitir_access_token(id_usuario, email, agora=datetime.now(UTC))
-    return Tokens(access_token=access, refresh_token=refresh, email=email), hashlib.sha256(refresh.encode()).hexdigest()
+    return Tokens(access_token=access, refresh_token=refresh, email=email)
 
 
 @router.post("/entrar")
@@ -39,6 +50,18 @@ def entrar(credenciais: Credenciais) -> Tokens:
             status_code=401,
             detail={"erro": {"codigo": "credenciais_invalidas", "mensagem": "Email ou senha inválidos."}},
         )
-    tokens, refresh_hash = _novo_par(usuario["id"], usuario["email"])
-    login.criar_sessao(usuario["id"], refresh_hash)
-    return tokens
+    refresh = _novo_refresh()
+    login.criar_sessao(usuario["id"], _sha(refresh))
+    return _tokens(usuario["id"], usuario["email"], refresh)
+
+
+@router.post("/renovar")
+def renovar(renovacao: Renovacao) -> Tokens:
+    refresh = _novo_refresh()
+    dono = login.trocar_refresh(_sha(renovacao.refresh_token), _sha(refresh))
+    if dono is None:
+        raise HTTPException(
+            status_code=401,
+            detail={"erro": {"codigo": "sessao_invalida", "mensagem": "Sessão encerrada."}},
+        )
+    return _tokens(dono["id_usuario"], dono["email"], refresh)

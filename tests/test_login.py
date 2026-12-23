@@ -44,3 +44,30 @@ def test_entrar_com_senha_certa_e_errada(monkeypatch):
     assert desconhecido.json() == erro_esperado
 
     assert len(sessoes) == 1  # só a senha certa cria sessão
+
+
+def test_renovar_troca_o_refresh_e_recusa_o_antigo(monkeypatch):
+    monkeypatch.setattr(auth, "settings", dataclasses.replace(auth.settings, jwt_secret="segredo"))
+    hash_r1 = hashlib.sha256(b"r1").hexdigest()
+    trocas: list[tuple] = []
+
+    def trocar_refresh(atual, novo):
+        trocas.append((atual, novo))
+        if atual == hash_r1:
+            return {"id_usuario": 7, "email": "pessoa@akeel.com.br"}
+        return None
+
+    monkeypatch.setattr(login, "trocar_refresh", trocar_refresh)
+    cliente = TestClient(app)
+
+    nova = cliente.post("/auth/renovar", json={"refresh_token": "r1"})
+    assert nova.status_code == 200
+    corpo = nova.json()
+    assert corpo["refresh_token"] != "r1"
+    assert auth.exigir_usuario(f"Bearer {corpo['access_token']}")["sub"] == "7"
+    assert corpo["email"] == "pessoa@akeel.com.br"
+    assert trocas == [(hash_r1, hashlib.sha256(corpo["refresh_token"].encode()).hexdigest())]
+
+    velha = cliente.post("/auth/renovar", json={"refresh_token": "velho"})
+    assert velha.status_code == 401
+    assert velha.json()["erro"]["codigo"] == "sessao_invalida"
