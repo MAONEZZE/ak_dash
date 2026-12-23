@@ -1,6 +1,7 @@
 from datetime import date
 
 from app.fontes import supabase
+from app.planilhas import COLUNAS_POR_TABELA
 
 
 def test_leituras_de_pessoas_cargos_e_metas(banco_teste):
@@ -94,3 +95,67 @@ def test_leituras_dos_logs(banco_teste):
     todos = supabase.ler_logs("chave,id_user")
     assert len(todos) == 3
     assert all(set(l) == {"chave", "id_user"} for l in todos)
+
+
+def test_leituras_dos_funis(banco_teste):
+    banco_teste("cargos", [{"cargo": "sdr"}, {"cargo": "seller"}])
+    banco_teste(
+        "users",
+        [
+            {"id": 1, "nome": "Juca", "active": True},
+            {"id": 2, "nome": "Ana", "active": True},
+        ],
+    )
+    banco_teste("user_cargos", [{"id_user": 1, "cargo": "sdr"}, {"id_user": 2, "cargo": "seller"}])
+    banco_teste(
+        "contas_funil",
+        [
+            {"id": 1, "canal": "linkedin", "nome": "Jacob", "id_seller": 2},
+            {"id": 2, "canal": "linkedin", "nome": "Mariana", "id_seller": 2},
+            {"id": 3, "canal": "instagram", "nome": "Mary", "id_seller": None},
+        ],
+    )
+    banco_teste(
+        "metricas_contas",
+        [
+            {"id_conta": 1, "data": "2026-11-05", "abordagens": 4},
+            {"id_conta": 2, "data": "2026-11-05", "abordagens": 6},
+            {"id_conta": 3, "data": "2026-11-05", "abordagens": 8},
+            {"id_conta": 1, "data": "2026-12-01", "abordagens": 9},
+        ],
+    )
+    banco_teste(
+        "metricas_funil_sdr",
+        [
+            {"id_user": 1, "data": "2026-11-10", "abordagens": 12},
+            {"id_user": 1, "data": "2026-11-20", "abordagens": 7},
+        ],
+    )
+    banco_teste(
+        "metas_funil_sdr",
+        [
+            {"metrica": "abordagens", "periodo": "dia", "id_user": 1, "valor": 10},
+            {"metrica": "abordagens", "periodo": "semana", "id_user": None, "valor": 50},
+        ],
+    )
+
+    contas = sorted(supabase.ler_contas_do_canal("linkedin"), key=lambda l: l["id"])
+    assert [l["id"] for l in contas] == [1, 2]
+    assert all(set(l) == {"id", "canal", "nome", "id_seller"} for l in contas)
+
+    com_ids = supabase.ler_metricas_das_contas(date(2026, 11, 1), date(2026, 11, 30), ids=[1, 2])
+    assert sorted(l["id_conta"] for l in com_ids) == [1, 2]
+    assert all(set(l) == {"id_conta", "data"} | set(COLUNAS_POR_TABELA["metricas_contas"]) for l in com_ids)
+
+    sem_ids = supabase.ler_metricas_das_contas(date(2026, 11, 1), date(2026, 11, 30))
+    assert len(sem_ids) == 3
+
+    funil = supabase.ler_metricas_funil_sdr(date(2026, 11, 10), date(2026, 11, 16))
+    assert len(funil) == 1
+    assert funil[0]["data"] == "2026-11-10"
+    assert set(funil[0]) == {"id_user", "data"} | set(COLUNAS_POR_TABELA["metricas_funil_sdr"])
+
+    metas = supabase.ler_metas_funil_sdr()
+    assert len(metas) == 2
+    assert all(set(m) == {"metrica", "periodo", "id_user", "valor"} for m in metas)
+    assert any(m["id_user"] is None for m in metas)

@@ -1,5 +1,6 @@
 import dataclasses
 import logging
+import re
 import threading
 from datetime import date, datetime
 
@@ -19,10 +20,19 @@ def _limpar_ativos():
     workers.MOTIVO_INATIVOS = None
 
 
+def _colunas_do_select(consulta) -> str:
+    """Colunas do SELECT, no formato do fake ("a,b" ou "*"): o fake devolve só elas, como o Postgres."""
+    texto = consulta if isinstance(consulta, str) else consulta.as_string(None)
+    colunas = re.match(r"\s*select\s+(.*?)\s+from\s", texto, re.I | re.S).group(1)
+    return ",".join(c.strip().strip('"') for c in colunas.split(","))
+
+
 @pytest.fixture(autouse=True)
 def _postgres_pelos_fakes(monkeypatch):
-    # supabase.py lê do Postgres; os fakes destes testes continuam no nível de tabela
-    monkeypatch.setattr(postgres, "consultar", lambda sql, params=(), *, tabela: workers.banco.query(tabela))
+    # supabase.py lê do Postgres; os fakes destes testes continuam no nível de tabela, com as colunas do SELECT
+    monkeypatch.setattr(
+        postgres, "consultar", lambda sql, params=(), *, tabela: workers.banco.query(tabela, colunas=_colunas_do_select(sql))
+    )
     monkeypatch.setattr(postgres, "upsert", lambda tabela, linhas, on_conflict: workers.banco.upsert(tabela, linhas, on_conflict))
 
 
@@ -176,8 +186,8 @@ def test_estado_inicial_vem_do_banco(monkeypatch):
     w.ciclo()
 
     assert ("metricas_sellers", {"and": "(data.gte.2026-10-01,data.lte.2026-10-31)"}, "id_user,data,key_data_ref_user,fups,numeros_captados,indicacoes") in banco.consultas
-    # metas vêm do Postgres (filtro por cargo coberto em test_fontes_supabase_sql); aqui só confere que foram lidas
-    assert ("metas", None, "*") in banco.consultas
+    # metas vêm do Postgres (filtro por cargo coberto em test_fontes_supabase_sql); aqui confere tabela e colunas
+    assert ("metas", None, "id_user,metrica,valor_diario") in banco.consultas
     assert len(banco.upserts) == 1
     assert _sem_carimbo(banco.upserts[0][1]) == [
         {"id_user": 12, "data": "2026-10-07", "key_data_ref_user": "07/10/2026-isaque", "fups": None, "numeros_captados": None, "indicacoes": None},

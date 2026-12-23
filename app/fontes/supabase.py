@@ -39,27 +39,40 @@ def ler_logs_do_periodo(inicio: date, fim: date) -> list[dict]:
 
 
 def ler_contas_do_canal(canal: str) -> list[dict]:
-    return banco.query("contas_funil", {"canal": f"eq.{canal}"}, colunas="id,canal,nome,id_seller")
-
-
-def ler_metricas_das_contas(inicio: date, fim: date, ids: list[int] | None = None) -> list[dict]:
-    filtros = {}
-    if ids is not None:
-        filtros["id_conta"] = f"in.({','.join(str(i) for i in ids)})"
-    filtros["and"] = f"(data.gte.{inicio.isoformat()},data.lte.{fim.isoformat()})"
-    return banco.query("metricas_contas", filtros, colunas="id_conta,data," + ",".join(COLUNAS_POR_TABELA["metricas_contas"]))
-
-
-def ler_metricas_funil_sdr(inicio: date, fim: date) -> list[dict]:
-    return banco.query(
-        "metricas_funil_sdr",
-        {"and": f"(data.gte.{inicio.isoformat()},data.lte.{fim.isoformat()})"},
-        colunas="id_user,data," + ",".join(COLUNAS_POR_TABELA["metricas_funil_sdr"]),
+    return postgres.consultar(
+        "select id, canal, nome, id_seller from contas_funil where canal = %s",
+        [canal],
+        tabela="contas_funil",
     )
 
 
+def ler_metricas_das_contas(inicio: date, fim: date, ids: list[int] | None = None) -> list[dict]:
+    filtro = "data >= %s and data <= %s"
+    params = [inicio, fim]
+    if ids is not None:
+        filtro += " and id_conta = any(%s)"
+        params.append(ids)
+    colunas = ["id_conta", "data", *COLUNAS_POR_TABELA["metricas_contas"]]
+    consulta = sql.SQL("select {} from metricas_contas where {}").format(
+        sql.SQL(", ").join(sql.Identifier(c) for c in colunas),
+        sql.SQL(filtro),
+    )
+    return postgres.consultar(consulta, params, tabela="metricas_contas")
+
+
+def ler_metricas_funil_sdr(inicio: date, fim: date) -> list[dict]:
+    colunas = ["id_user", "data", *COLUNAS_POR_TABELA["metricas_funil_sdr"]]
+    consulta = sql.SQL("select {} from metricas_funil_sdr where data >= %s and data <= %s").format(
+        sql.SQL(", ").join(sql.Identifier(c) for c in colunas),
+    )
+    return postgres.consultar(consulta, [inicio, fim], tabela="metricas_funil_sdr")
+
+
 def ler_metas_funil_sdr() -> list[dict]:
-    return banco.query("metas_funil_sdr", {}, colunas="metrica,periodo,id_user,valor")
+    return postgres.consultar(
+        "select metrica, periodo, id_user, valor from metas_funil_sdr",
+        tabela="metas_funil_sdr",
+    )
 
 
 def ler_usuarios() -> list[dict]:
