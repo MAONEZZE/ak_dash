@@ -332,6 +332,7 @@ def test_funil_no_mes_inteiro_meta_de_numeros_captados_e_a_fixa_de_cada_canal(mo
     assert semana["meta_numeros_captados"] == 20  # 4 × 5
 
     monkeypatch.setattr(f"{__name__}._CONTAS", [{"id": 1, "nome": "Jacob", "id_seller": None}])
+    cache.invalidar()  # as contas do canal ficam em cache: sem isso, a 2ª leitura ainda vê o seller
     sem_seller_mes = cliente.get("/funil/linkedin", params={"granularidade": "mes", "periodo": "2026-11"}).json()
     sem_seller_semana = cliente.get("/funil/linkedin", params={"granularidade": "semana", "periodo": "2026-W46"}).json()
     assert sem_seller_mes["meta_numeros_captados"] == 250
