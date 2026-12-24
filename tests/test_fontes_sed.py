@@ -19,16 +19,6 @@ def _capturar(monkeypatch, resposta=None):
             supabase_inscricoes_schema="SED",
         ),
     )
-    monkeypatch.setattr(
-        banco,
-        "settings",
-        dataclasses.replace(
-            banco.settings,
-            supabase_inscricoes_url="https://sed.test",
-            supabase_inscricoes_service_key="chave-sed",
-            supabase_inscricoes_schema="SED",
-        ),
-    )
     registros = []
 
     def _get(url, params, headers, timeout):

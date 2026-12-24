@@ -1,5 +1,6 @@
 import dataclasses
 import logging
+import re
 import threading
 from datetime import date, datetime
 
@@ -7,6 +8,7 @@ import pytest
 
 from app import config
 from app import workers
+from app.fontes import postgres
 from app.periodo import TZ_SP
 from app.workers import planilha_logs
 
@@ -16,6 +18,40 @@ def _limpar_ativos():
     yield
     workers.ATIVOS.clear()
     workers.MOTIVO_INATIVOS = None
+
+
+def _colunas_do_select(consulta) -> str:
+    """Colunas do SELECT, no formato do fake ("a,b" ou "*"): o fake devolve só elas, como o Postgres."""
+    texto = consulta if isinstance(consulta, str) else consulta.as_string(None)
+    colunas = re.match(r"\s*select\s+(.*?)\s+from\s", texto, re.I | re.S).group(1)
+    return ",".join(c.strip().strip('"') for c in colunas.split(","))
+
+
+@pytest.fixture(autouse=True)
+def _postgres_pelos_fakes(monkeypatch):
+    # supabase.py lê do Postgres; os fakes destes testes continuam no nível de tabela; filtros = parâmetros do SQL
+    monkeypatch.setattr(
+        postgres, "consultar", lambda sql, params=(), *, tabela: workers.banco.query(tabela, list(params) or None, colunas=_colunas_do_select(sql))
+    )
+    monkeypatch.setattr(postgres, "upsert", lambda tabela, linhas, on_conflict: workers.banco.upsert(tabela, linhas, on_conflict))
+    monkeypatch.setattr(postgres, "executar", _delete_pelo_fake)
+
+
+def _delete_pelo_fake(consulta, params=()):
+    """`delete from t where a = %s and b = any(%s) ...` vira `banco.apagar(t, filtros)` no formato do PostgREST."""
+    m = re.match(r"\s*delete from (\w+) where (.+)$", consulta, re.I | re.S)
+    assert m, f"executar só é redirecionado para delete: {consulta}"
+    filtros = {}
+    for condicao, valor in zip(m.group(2).split(" and "), params, strict=True):
+        coluna = condicao.split()[0]
+        if "any(" in condicao:
+            filtros[coluna] = f"in.({','.join(str(v) for v in valor)})"
+        elif "is not distinct from" in condicao and valor is None:
+            filtros[coluna] = "is.null"
+        else:
+            filtros[coluna] = f"eq.{valor}"
+    workers.banco.apagar(m.group(1), filtros)
+    return []
 
 
 class _Banco:
@@ -71,8 +107,9 @@ class _Banco:
 
 def _instalar(monkeypatch, banco):
     monkeypatch.setattr(workers.banco, "query", banco.query)
-    monkeypatch.setattr(workers.banco, "upsert", banco.upsert)
-    monkeypatch.setattr(workers.banco, "apagar", banco.apagar)
+    # app.fontes.banco não tem mais upsert/apagar (só o SED lê por ele); o fake os pendura no módulo para o redirecionamento
+    monkeypatch.setattr(workers.banco, "upsert", banco.upsert, raising=False)
+    monkeypatch.setattr(workers.banco, "apagar", banco.apagar, raising=False)
     invalidacoes = []
     monkeypatch.setattr(workers.cache, "invalidar_prefixos", lambda prefixos: invalidacoes.append(prefixos))
     return invalidacoes
@@ -167,8 +204,9 @@ def test_estado_inicial_vem_do_banco(monkeypatch):
 
     w.ciclo()
 
-    assert ("metricas_sellers", {"and": "(data.gte.2026-10-01,data.lte.2026-10-31)"}, "id_user,data,key_data_ref_user,fups,numeros_captados,indicacoes") in banco.consultas
-    assert ("metas", {"cargo": "eq.seller"}, "id_user,metrica,valor_diario") in banco.consultas
+    assert ("metricas_sellers", [date(2026, 10, 1), date(2026, 10, 31)], "id_user,data,key_data_ref_user,fups,numeros_captados,indicacoes") in banco.consultas
+    # metas vêm do Postgres: confere tabela, cargo pedido e colunas
+    assert ("metas", ["seller"], "id_user,metrica,valor_diario") in banco.consultas
     assert len(banco.upserts) == 1
     assert _sem_carimbo(banco.upserts[0][1]) == [
         {"id_user": 12, "data": "2026-10-07", "key_data_ref_user": "07/10/2026-isaque", "fups": None, "numeros_captados": None, "indicacoes": None},
@@ -258,8 +296,7 @@ def test_iniciar_sobe_um_worker_por_planilha_configurada(monkeypatch):
     monkeypatch.setattr(workers, "criar_credenciais", lambda texto: object())
     base = dataclasses.replace(
         config.settings,
-        supabase_url="https://x.supabase.co",
-        supabase_service_key="k",
+        db_connection="postgresql://x",
         pipe_token=None,
         google_service_account_json="{}",
         planilha_sdrs_id="S",
@@ -295,8 +332,7 @@ def test_iniciar_sobe_workers_de_funil_com_os_ids_da_config(monkeypatch):
     monkeypatch.setattr(workers, "criar_credenciais", lambda texto: object())
     base = dataclasses.replace(
         config.settings,
-        supabase_url="https://x.supabase.co",
-        supabase_service_key="k",
+        db_connection="postgresql://x",
         pipe_token=None,
         google_service_account_json="{}",
         planilha_sdrs_id=None,
@@ -327,8 +363,7 @@ def test_iniciar_sobe_worker_financeiro_com_id_e_ano_da_config(monkeypatch):
     monkeypatch.setattr(workers, "criar_credenciais", lambda texto: object())
     base = dataclasses.replace(
         config.settings,
-        supabase_url="https://x.supabase.co",
-        supabase_service_key="k",
+        db_connection="postgresql://x",
         pipe_token=None,
         google_service_account_json="{}",
         planilha_sdrs_id=None,
@@ -368,8 +403,7 @@ def test_iniciar_sobe_worker_de_logs_com_id_da_config(monkeypatch):
     monkeypatch.setattr(workers, "criar_credenciais", lambda texto: object())
     base = dataclasses.replace(
         config.settings,
-        supabase_url="https://x.supabase.co",
-        supabase_service_key="k",
+        db_connection="postgresql://x",
         pipe_token=None,
         google_service_account_json="{}",
         planilha_sdrs_id=None,
@@ -406,8 +440,7 @@ def test_iniciar_sem_credencial_loga_warning_e_guarda_motivo(monkeypatch, caplog
     base = dataclasses.replace(
         config.settings,
         workers_ativos=True,
-        supabase_url="https://x.supabase.co",
-        supabase_service_key="k",
+        db_connection="postgresql://x",
         pipe_token=None,
         google_service_account_json=None,
         planilha_sdrs_id="S",
@@ -420,9 +453,9 @@ def test_iniciar_sem_credencial_loga_warning_e_guarda_motivo(monkeypatch, caplog
     assert workers.MOTIVO_INATIVOS == "GOOGLE_SERVICE_ACCOUNT_JSON ausente ou ilegível no .env"
     assert any("GOOGLE_SERVICE_ACCOUNT_JSON ausente ou ilegível no .env" in r.getMessage() for r in caplog.records if r.levelno == logging.WARNING)
 
-    workers.iniciar(dataclasses.replace(base, google_service_account_json="{}", supabase_url=None))
+    workers.iniciar(dataclasses.replace(base, google_service_account_json="{}", db_connection=None))
 
-    assert workers.MOTIVO_INATIVOS == "SUPABASE_URL ou SUPABASE_SERVICE_KEY ausente"
+    assert workers.MOTIVO_INATIVOS == "DB_CONNECTION ausente"
 
     workers.iniciar(dataclasses.replace(base, workers_ativos=False))
 
@@ -434,8 +467,7 @@ def test_iniciar_com_json_invalido_nao_levanta_e_guarda_motivo(caplog):
     base = dataclasses.replace(
         config.settings,
         workers_ativos=True,
-        supabase_url="https://x.supabase.co",
-        supabase_service_key="k",
+        db_connection="postgresql://x",
         pipe_token=None,
         google_service_account_json="{nao e json",
         planilha_sdrs_id="S",
@@ -478,7 +510,7 @@ def test_virada_do_mes_recarrega_estado_e_grava_no_mes_novo(monkeypatch):
 
     w.ciclo()
 
-    assert ("metricas_sellers", {"and": "(data.gte.2026-11-01,data.lte.2026-11-30)"}, "id_user,data,key_data_ref_user,fups,numeros_captados,indicacoes") in banco.consultas
+    assert ("metricas_sellers", [date(2026, 11, 1), date(2026, 11, 30)], "id_user,data,key_data_ref_user,fups,numeros_captados,indicacoes") in banco.consultas
     metricas_upsert = [u for u in banco.upserts if u[0] == "metricas_sellers"]
     assert len(metricas_upsert) == 1
     assert _sem_carimbo(metricas_upsert[0][1]) == [

@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 
 from app import workers
 from app.periodo import TZ_SP
-from tests.test_workers import _Banco, _instalar
+from tests.test_workers import _Banco, _instalar, _postgres_pelos_fakes  # noqa: F401 (fixture autouse: Postgres → fakes)
 
 
 def test_entradas_do_estagio_inicial_em_add_time_e_de_cada_mudanca_no_momento_dela():

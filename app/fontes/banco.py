@@ -1,13 +1,11 @@
-"""Cliente mínimo do Supabase via REST (PostgREST) — só leitura, sem ORM.
+"""Cliente PostgREST mínimo — hoje só o Supabase do SED (app/fontes/sed.py). Só leitura, sem ORM.
 
-Tabelas reais vivem no schema `dash_new` (configurável por `NOME_SCHEMA`; `dash` é o
-antigo), não `public` — daí o header `Accept-Profile`, que o PostgREST exige pra
-selecionar schema fora do padrão.
+O header `Accept-Profile` é o que o PostgREST exige pra selecionar schema fora do
+padrão `public`; o schema vem sempre de quem chama.
 
 Sem credencial configurada, ou se a consulta falhar (tabela ainda não
 existe, coluna ainda não existe, rede fora, RLS bloqueando), devolve lista
 vazia — todo domínio decide sozinho como degradar "sem dado" a partir daí.
-Isso agora é o caminho comum, não a exceção: todo o BFF lê do Supabase.
 
 PostgREST devolve no máximo 1000 linhas por request por padrão — `query()`
 pagina sozinho com `limit`/`offset` até a página vir incompleta, então quem
@@ -26,8 +24,6 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
 import httpx
-
-from app.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -109,11 +105,11 @@ def _get(url: str, params: dict[str, str], headers: dict[str, str]) -> httpx.Res
 def query(
     tabela: str,
     filtros: dict[str, str] | None = None,
-    schema: str | None = None,
     colunas: str = "*",
     *,
-    url_base: str | None = None,
-    service_key: str | None = None,
+    schema: str,
+    url_base: str | None,
+    service_key: str | None,
 ) -> list[dict]:
     """`filtros` é passado direto pro PostgREST — cada valor já inclui o operador
 
@@ -122,12 +118,9 @@ def query(
     `gte.`/`lte.`) vão juntas em `{"and": "(data.gte.X,data.lte.Y)"}` — chave
     de dict não repete.
 
-    `url_base`/`service_key` permitem apontar pra um segundo projeto Supabase
-    (ver `settings.supabase_inscricoes_*`); por padrão usa o projeto principal.
+    `schema`, `url_base` e `service_key` são obrigatórios: quem chama diz em qual
+    projeto Supabase lê (hoje só o SED — ver `settings.supabase_inscricoes_*`).
     """
-    schema = schema or settings.supabase_schema
-    url_base = url_base if url_base is not None else settings.supabase_url
-    service_key = service_key if service_key is not None else settings.supabase_service_key
     if not url_base or not service_key:
         _local.tabelas_com_falha = [*getattr(_local, "tabelas_com_falha", []), tabela]
         return []
@@ -161,43 +154,3 @@ def query(
         _local.tabelas_com_falha = [*getattr(_local, "tabelas_com_falha", []), tabela]
         logger.warning("Consulta Supabase à tabela '%s' falhou — degradando para vazio", tabela, exc_info=True)
         return []
-
-
-def _headers_escrita(schema: str) -> dict[str, str]:
-    key = settings.supabase_service_key
-    return {
-        "apikey": key,
-        "Authorization": f"Bearer {key}",
-        "Content-Profile": schema,
-    }
-
-
-def upsert(tabela: str, linhas: list[dict], on_conflict: str, schema: str | None = None) -> None:
-    """Escrita usada pelos workers das planilhas. Diferente de `query()`, erro sobe: o worker registra a falha e tenta de novo no próximo ciclo."""
-    if not linhas:
-        return
-    schema = schema or settings.supabase_schema
-    if not settings.supabase_url or not settings.supabase_service_key:
-        raise RuntimeError("Supabase não configurado")
-    resposta = httpx.post(
-        f"{settings.supabase_url}/rest/v1/{tabela}",
-        params={"on_conflict": on_conflict},
-        json=linhas,
-        headers={**_headers_escrita(schema), "Prefer": "resolution=merge-duplicates,return=minimal"},
-        timeout=10.0,
-    )
-    resposta.raise_for_status()
-
-
-def apagar(tabela: str, filtros: dict[str, str], schema: str | None = None) -> None:
-    """Remove as linhas que casam com `filtros`. Erro sobe, igual a `upsert`."""
-    schema = schema or settings.supabase_schema
-    if not settings.supabase_url or not settings.supabase_service_key:
-        raise RuntimeError("Supabase não configurado")
-    resposta = httpx.delete(
-        f"{settings.supabase_url}/rest/v1/{tabela}",
-        params=filtros,
-        headers={**_headers_escrita(schema), "Prefer": "return=minimal"},
-        timeout=10.0,
-    )
-    resposta.raise_for_status()

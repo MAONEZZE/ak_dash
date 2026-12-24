@@ -10,6 +10,7 @@ import dataclasses
 import threading
 from datetime import date
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app import cache
@@ -22,6 +23,7 @@ from app.dominios.funil.pipedrive import DadosPipedrive, Fato, FatoOrigem
 from app.dominios.geral import rotas as geral_rotas_mod
 from app.fontes import banco as fontes_banco_mod
 from app.fontes import pipedrive as fonte_pipedrive_mod
+from app.fontes import postgres
 from app.fontes import supabase as fontes_supabase_mod
 from app.main import app
 
@@ -72,6 +74,13 @@ def _fake_query(tabela, filtros=None, schema="dash", colunas="*", **kwargs):
 
 def _sobrescrever_query(monkeypatch) -> None:
     monkeypatch.setattr(fontes_banco_mod, "query", _fake_query)
+
+
+@pytest.fixture(autouse=True)
+def _postgres_pelos_fakes(monkeypatch):
+    # supabase.py lê do Postgres; os fakes destes testes continuam no nível de tabela; filtros = parâmetros do SQL
+    monkeypatch.setattr(postgres, "consultar", lambda sql, params=(), *, tabela: fontes_banco_mod.query(tabela, list(params) or None))
+    monkeypatch.setattr(postgres, "upsert", lambda tabela, linhas, on_conflict: fontes_banco_mod.upsert(tabela, linhas, on_conflict))
 
 
 def _client(monkeypatch) -> TestClient:
@@ -214,11 +223,11 @@ def test_geral_em_dia_busca_faturamento_do_dia_e_do_mes_corrente(monkeypatch):
     """Cards escuros (Faturamento/Liquidado) são sempre do MÊS; o resto da
     página segue o recorte pedido — então sob `dia` a rota faz DUAS consultas a
     `notas_financeiro`, uma por intervalo."""
-    intervalos: list[str] = []
+    inicios: list = []
 
     def query_espiã(tabela, filtros=None, schema="dash", colunas="*", **kwargs):
         if tabela == "notas_financeiro":
-            intervalos.append((filtros or {})["or"])
+            inicios.append(filtros[2])  # parâmetros do SQL: [1º do mês, fim, início, fim]; o início filtra data_referencia
         return _fake_query(tabela, filtros, schema, colunas, **kwargs)
 
     monkeypatch.setattr(fontes_banco_mod, "query", query_espiã)
@@ -232,9 +241,9 @@ def test_geral_em_dia_busca_faturamento_do_dia_e_do_mes_corrente(monkeypatch):
     resposta = TestClient(app).get("/geral", params={"granularidade": "dia"})
     assert resposta.status_code == 200
 
-    assert len(intervalos) == 2
-    assert any("data_referencia.gte.2026-09-14" in i for i in intervalos)  # tabela/pódios: só o dia
-    assert any("data_referencia.gte.2026-09-01" in i for i in intervalos)  # cards escuros: o mês
+    assert len(inicios) == 2
+    assert date(2026, 9, 14) in inicios  # tabela/pódios: só o dia
+    assert date(2026, 9, 1) in inicios  # cards escuros: o mês
 
 
 def test_funil_linkedin_200_com_contas_do_periodo(monkeypatch):
@@ -332,6 +341,7 @@ def test_funil_no_mes_inteiro_meta_de_numeros_captados_e_a_fixa_de_cada_canal(mo
     assert semana["meta_numeros_captados"] == 20  # 4 × 5
 
     monkeypatch.setattr(f"{__name__}._CONTAS", [{"id": 1, "nome": "Jacob", "id_seller": None}])
+    cache.invalidar()  # as contas do canal ficam em cache: sem isso, a 2ª leitura ainda vê o seller
     sem_seller_mes = cliente.get("/funil/linkedin", params={"granularidade": "mes", "periodo": "2026-11"}).json()
     sem_seller_semana = cliente.get("/funil/linkedin", params={"granularidade": "semana", "periodo": "2026-W46"}).json()
     assert sem_seller_mes["meta_numeros_captados"] == 250
@@ -827,10 +837,8 @@ def test_sdr_devolve_recordes_de_todo_o_historico(monkeypatch):
 
     resposta = cliente.get("/sdr", params={"granularidade": "mes", "periodo": "2026-11"})
     assert resposta.status_code == 200
-    assert any(
-        tabela == "metricas_funil_sdr" and filtros["and"] == "(data.gte.2020-01-01,data.lte.2026-11-23)"
-        for tabela, filtros in chamadas
-    )
+    # parâmetros do SQL: [início, fim]; recordes leem desde o início do histórico
+    assert ("metricas_funil_sdr", [date(2020, 1, 1), date(2026, 11, 23)]) in chamadas
     assert resposta.json()["recordes"] == {
         "dia": {"id_user": "9", "valor": 3, "data": "2026-11-03"},
         "mes": {"id_user": "9", "valor": 3, "mes": "2026-11"},
@@ -1185,7 +1193,7 @@ def test_funil_sdr_periodo_invalido_400(monkeypatch):
 
 def test_funil_sdr_no_filtro_de_dia_busca_a_semana_ate_o_dia_para_o_grafico(monkeypatch):
     client = _client(monkeypatch)
-    filtros_sdr: list[dict] = []
+    filtros_sdr: list = []
 
     def query_espia(tabela, filtros=None, *a, **kw):
         if tabela == "metricas_funil_sdr":
@@ -1195,7 +1203,8 @@ def test_funil_sdr_no_filtro_de_dia_busca_a_semana_ate_o_dia_para_o_grafico(monk
     monkeypatch.setattr(fontes_banco_mod, "query", query_espia)
     resposta = client.get("/funil-sdr", params={"granularidade": "dia", "periodo": "2026-11-16"})
     assert resposta.status_code == 200
-    assert filtros_sdr == [{"and": "(data.gte.2026-11-10,data.lte.2026-11-16)"}]
+    # parâmetros do SQL: [início, fim] = a semana até o dia
+    assert filtros_sdr == [[date(2026, 11, 10), date(2026, 11, 16)]]
 
 
 def test_no_stdout_so_saem_as_primeiras_leituras_com_horario_de_sp(monkeypatch):
