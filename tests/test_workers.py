@@ -107,8 +107,9 @@ class _Banco:
 
 def _instalar(monkeypatch, banco):
     monkeypatch.setattr(workers.banco, "query", banco.query)
-    monkeypatch.setattr(workers.banco, "upsert", banco.upsert)
-    monkeypatch.setattr(workers.banco, "apagar", banco.apagar)
+    # app.fontes.banco não tem mais upsert/apagar (só o SED lê por ele); o fake os pendura no módulo para o redirecionamento
+    monkeypatch.setattr(workers.banco, "upsert", banco.upsert, raising=False)
+    monkeypatch.setattr(workers.banco, "apagar", banco.apagar, raising=False)
     invalidacoes = []
     monkeypatch.setattr(workers.cache, "invalidar_prefixos", lambda prefixos: invalidacoes.append(prefixos))
     return invalidacoes

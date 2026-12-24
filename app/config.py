@@ -33,14 +33,6 @@ def _float_env(nome: str) -> float | None:
 
 @dataclass(frozen=True)
 class Settings:
-    supabase_url: str | None = field(default_factory=lambda: os.getenv("SUPABASE_URL"))
-    supabase_service_key: str | None = field(
-        default_factory=lambda: os.getenv("SUPABASE_SERVICE_KEY")
-    )
-    supabase_jwt_secret: str | None = field(
-        default_factory=lambda: os.getenv("SUPABASE_JWT_SECRET")
-    )
-    supabase_schema: str = field(default_factory=lambda: os.getenv("NOME_SCHEMA", "dash_new"))
     # Postgres próprio do dash
     db_connection: str | None = field(default_factory=lambda: os.getenv("DB_CONNECTION") or None)
     # schema do BFF; testes usam teste

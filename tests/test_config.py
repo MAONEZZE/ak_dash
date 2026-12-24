@@ -1,4 +1,5 @@
 """Configuração: defaults dos workers das planilhas."""
+import dataclasses
 import os
 from datetime import time
 
@@ -189,17 +190,11 @@ def test_envs_do_pipeline_principal_vem_do_env(monkeypatch):
     assert config.Settings().pipe_id_oportunidades_pipeline_principal is None
 
 
-def test_schema_vem_de_nome_schema(monkeypatch):
-    monkeypatch.setenv("NOME_SCHEMA", "dash_x")
-    monkeypatch.setenv("SUPABASE_SCHEMA", "dash2")
+def test_settings_nao_tem_mais_supabase_principal():
+    campos = {campo.name for campo in dataclasses.fields(config.Settings())}
 
-    s = config.Settings()
-
-    assert s.supabase_schema == "dash_x"
-
-    monkeypatch.delenv("NOME_SCHEMA", raising=False)
-
-    assert config.Settings().supabase_schema == "dash_new"
+    assert not {"supabase_url", "supabase_service_key", "supabase_jwt_secret", "supabase_schema"} & campos
+    assert "supabase_inscricoes_url" in campos
 
 
 def test_etiqueta_pessoa_le_env_pelo_canal_e_nome_da_conta(monkeypatch):
