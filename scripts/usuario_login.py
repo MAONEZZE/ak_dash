@@ -16,7 +16,7 @@ import sys
 import bcrypt
 from dotenv import load_dotenv
 
-from app.fontes import login
+from app.fontes import login, postgres
 
 
 def _hash(senha: str) -> str:
@@ -50,4 +50,8 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    try:
+        codigo = main(sys.argv[1:])
+    finally:
+        postgres.fechar_pool()  # sem isso o pool fica com a thread aberta e avisa na saída
+    raise SystemExit(codigo)

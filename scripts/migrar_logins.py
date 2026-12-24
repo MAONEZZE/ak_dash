@@ -11,7 +11,7 @@ import psycopg
 from dotenv import load_dotenv
 from psycopg.rows import dict_row
 
-from app.fontes import login
+from app.fontes import login, postgres
 
 
 def logins_validos(registros: list[dict]) -> list[tuple[str, str]]:
@@ -39,4 +39,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        codigo = main()
+    finally:
+        postgres.fechar_pool()  # sem isso o pool fica com a thread aberta e avisa na saída
+    raise SystemExit(codigo)
