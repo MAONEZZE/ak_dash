@@ -5,7 +5,7 @@ import secrets
 from datetime import UTC, datetime
 
 import bcrypt
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 
 from app import auth
@@ -65,3 +65,9 @@ def renovar(renovacao: Renovacao) -> Tokens:
             detail={"erro": {"codigo": "sessao_invalida", "mensagem": "Sessão encerrada."}},
         )
     return _tokens(dono["id_usuario"], dono["email"], refresh)
+
+
+@router.post("/sair", status_code=204)
+def sair(renovacao: Renovacao) -> Response:
+    login.apagar_sessao(_sha(renovacao.refresh_token))
+    return Response(status_code=204)

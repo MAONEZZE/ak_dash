@@ -71,3 +71,15 @@ def test_renovar_troca_o_refresh_e_recusa_o_antigo(monkeypatch):
     velha = cliente.post("/auth/renovar", json={"refresh_token": "velho"})
     assert velha.status_code == 401
     assert velha.json()["erro"]["codigo"] == "sessao_invalida"
+
+
+def test_sair_apaga_a_sessao_e_responde_204(monkeypatch):
+    apagadas: list[str] = []
+    monkeypatch.setattr(login, "apagar_sessao", lambda refresh_hash: apagadas.append(refresh_hash))
+    cliente = TestClient(app)
+
+    resposta = cliente.post("/auth/sair", json={"refresh_token": "r1"})
+
+    assert resposta.status_code == 204
+    assert resposta.content == b""
+    assert apagadas == [hashlib.sha256(b"r1").hexdigest()]
