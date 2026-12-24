@@ -54,7 +54,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
     allow_credentials=True,
-    allow_methods=["GET"],
+    allow_methods=["GET", "POST"],  # POST: rotas /auth/* do login próprio
     allow_headers=["Authorization", "Content-Type"],
 )
 

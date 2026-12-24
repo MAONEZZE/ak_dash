@@ -83,3 +83,26 @@ def test_sair_apaga_a_sessao_e_responde_204(monkeypatch):
     assert resposta.status_code == 204
     assert resposta.content == b""
     assert apagadas == [hashlib.sha256(b"r1").hexdigest()]
+
+
+def test_navegador_pode_fazer_post_nas_rotas_de_login():
+    # O front chama /auth/* com POST + JSON: o navegador manda o preflight OPTIONS
+    # antes, e o CORS do BFF (que só liberava GET) respondia 400 — o login nem saía.
+    origem = app_origem_permitida()
+    for rota in ("/auth/entrar", "/auth/renovar", "/auth/sair"):
+        resposta = TestClient(app).options(
+            rota,
+            headers={
+                "Origin": origem,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type",
+            },
+        )
+        assert resposta.status_code == 200, rota
+        assert "POST" in resposta.headers["access-control-allow-methods"]
+
+
+def app_origem_permitida() -> str:
+    from app.config import settings
+
+    return settings.cors_origins[0]
