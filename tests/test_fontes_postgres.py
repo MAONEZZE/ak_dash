@@ -102,3 +102,43 @@ def test_erro_de_conexao_isolado_tenta_de_novo_e_devolve_o_dado(monkeypatch):
     monkeypatch.setattr(postgres, "_executar_uma_vez", sempre_cai)
 
     assert postgres.consultar("select 1", [], tabela="users") == []
+
+
+def test_threads_que_pedem_o_pool_ao_mesmo_tempo_dividem_um_so(monkeypatch):
+    # Os workers sobem juntos no boot: sem trava, cada um abria o seu pool e os
+    # excedentes eram descartados com conexões abertas.
+    import dataclasses
+    import threading
+    import time
+
+    criados = []
+
+    class _PoolLento:
+        check_connection = None
+
+        def __init__(self, **kwargs):
+            time.sleep(0.05)
+            criados.append(self)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(postgres, "ConnectionPool", _PoolLento)
+    monkeypatch.setattr(postgres, "settings", dataclasses.replace(postgres.settings, db_connection="postgresql://x"))
+    monkeypatch.setattr(postgres, "_pool", None)
+
+    largada = threading.Barrier(6)
+    pools = []
+
+    def pedir():
+        largada.wait()
+        pools.append(postgres._obter_pool())
+
+    threads = [threading.Thread(target=pedir) for _ in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert len(criados) == 1
+    assert all(p is criados[0] for p in pools)

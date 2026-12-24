@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Any, Sequence
@@ -17,11 +18,18 @@ from app.fontes import banco
 logger = logging.getLogger(__name__)
 
 _pool: ConnectionPool | None = None
+# Os workers sobem juntos no boot e pedem o pool ao mesmo tempo: sem a trava, cada
+# thread abria o seu e os excedentes eram descartados com conexões abertas.
+_trava_pool = threading.Lock()
 
 
 def _obter_pool() -> ConnectionPool:
     global _pool
-    if _pool is None:
+    if _pool is not None:
+        return _pool
+    with _trava_pool:
+        if _pool is not None:
+            return _pool
         if not settings.db_connection:
             raise RuntimeError("DB_CONNECTION não configurada")
         _pool = ConnectionPool(
